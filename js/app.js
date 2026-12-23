@@ -65,6 +65,7 @@ import {
   renderSuppliers,
   statusBadge,
 } from './views.js';
+import { handleOperationsClick, renderOperations } from './operations.js';
 
 let authProfile = null;
 let profileUnsub = null;
@@ -73,6 +74,7 @@ let state = fallbackInitialState();
 let adminUsers = [];
 let usersLoading = false;
 let currentView = 'overview';
+let opsTab = 'overview';
 let adminPreviewRole = 'buyer';
 let filters = { supSearch: '', supChannel: 'ALL', supStatus: 'ALL' };
 let activeDrawer = null;
@@ -338,6 +340,11 @@ function renderView() {
   }
 
   switch (currentView) {
+    case 'operations':
+      titleEl.textContent = 'Supply Operations';
+      subEl.textContent = 'Suppliers, products, inventory & REST API integration foundation';
+      root.innerHTML = renderOperations(state, opsTab);
+      break;
     case 'suppliers':
       titleEl.textContent = 'Suppliers Directory';
       subEl.textContent = 'China-first sourcing clusters, factory vs marketplace identity & compliance checklists';
@@ -623,6 +630,17 @@ document.addEventListener('click', async (e) => {
   const navBtn = e.target.closest('[data-nav]');
   if (navBtn) {
     navigate(navBtn.dataset.nav);
+    return;
+  }
+
+  const opsTabBtn = e.target.closest('[data-ops-tab]');
+  if (opsTabBtn) {
+    opsTab = opsTabBtn.dataset.opsTab;
+    renderView();
+    return;
+  }
+
+  if (currentView === 'operations' && handleOperationsClick(e, state, renderView, (msg) => toast(msg, 'pass'))) {
     return;
   }
 
@@ -920,6 +938,19 @@ document.addEventListener('click', async (e) => {
 });
 
 // Input & Change Listeners
+function applyOperationsFilters() {
+  const searchEl = document.querySelector('[data-ops-filter]');
+  const sourceEl = document.querySelector('[data-ops-source]');
+  const query = (searchEl?.value || '').trim().toLowerCase();
+  const source = (sourceEl?.value || '').trim().toLowerCase();
+  document.querySelectorAll('.ops-table tbody tr').forEach((row) => {
+    const textMatch = !query || row.textContent.toLowerCase().includes(query);
+    const rowSource = (row.dataset.source || '').toLowerCase();
+    const sourceMatch = !source || rowSource.includes(source);
+    row.style.display = textMatch && sourceMatch ? '' : 'none';
+  });
+}
+
 document.addEventListener('input', (e) => {
   if (e.target.id === 'sup-search') {
     filters.supSearch = e.target.value;
@@ -930,10 +961,18 @@ document.addEventListener('input', (e) => {
       inp.focus();
       inp.setSelectionRange(caret, caret);
     }
+    return;
+  }
+  if (e.target.matches('[data-ops-filter]')) {
+    applyOperationsFilters();
   }
 });
 
 document.addEventListener('change', async (e) => {
+  if (e.target.matches('[data-ops-source]')) {
+    applyOperationsFilters();
+    return;
+  }
   if (e.target.classList.contains('rbac-role-select')) {
     const uid = e.target.dataset.uid;
     const row = document.querySelector(`tr[data-user-row="${CSS.escape(uid)}"]`);
