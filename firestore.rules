@@ -1,0 +1,536 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isShortString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNullableString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isNullableNumber(val, minVal, maxVal) {
+      return val == null || (val is number && val >= minVal && val <= maxVal);
+    }
+
+    function isValidUrlOrEmpty(val, maxLen) {
+      return val is string && val.size() <= maxLen && (val == '' || val.matches('^https?://.*') || val.matches('^\\./assets/.*'));
+    }
+
+    // Role lookup helpers (never rely on client claims)
+    function isBootstrappedAdmin() {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'davinanup@gmail.com';
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath(request.auth.uid));
+    }
+
+    function myUserDoc() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || (isVerified() && hasUserDoc() && myUserDoc().role == 'buyer_admin' && myUserDoc().status == 'active');
+    }
+
+    function isActiveBuyerAnalyst() {
+      return isVerified() && hasUserDoc() && myUserDoc().role == 'buyer_analyst' && myUserDoc().status == 'active';
+    }
+
+    function isBuyer() {
+      return isAdmin() || isActiveBuyerAnalyst();
+    }
+
+    function isActiveSupplier() {
+      return isVerified()
+        && hasUserDoc()
+        && myUserDoc().role == 'supplier'
+        && myUserDoc().status == 'active'
+        && myUserDoc().supplierId is string
+        && myUserDoc().supplierId.size() > 0;
+    }
+
+    function isSupplierFor(supId) {
+      return isActiveSupplier() && myUserDoc().supplierId == supId;
+    }
+
+    // Entity validation blueprints
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'status', 'supplierId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'status', 'supplierId', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['pending', 'buyer_admin', 'buyer_analyst', 'supplier']
+        && data.status in ['pending', 'active', 'revoked']
+        && (data.supplierId == '' || isValidId(data.supplierId))
+        && (data.role != 'supplier' || data.supplierId.size() > 0 || data.status != 'active')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['email', 'photoUrl', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'photoUrl', 'updatedAt'])
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 200
+        && isShortString(data.photoUrl, 600)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['precision', 'fx', 'logistics', 'customs', 'domestic', 'gates', 'stressShocks', 'updatedAt'])
+        && data.keys().hasOnly(['precision', 'fx', 'logistics', 'customs', 'domestic', 'gates', 'stressShocks', 'updatedAt'])
+        && data.precision is int && data.precision >= 2 && data.precision <= 5
+        && data.fx is map
+        && data.logistics is map
+        && data.customs is map
+        && data.domestic is map
+        && data.gates is map
+        && data.stressShocks is map
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplierDocs(docs) {
+      return docs is map
+        && docs.keys().hasAll(['businessLicense', 'exportLicense', 'materialCert', 'ipClearance', 'labelingSpec', 'bisQcoChecked'])
+        && docs.keys().hasOnly(['businessLicense', 'exportLicense', 'materialCert', 'ipClearance', 'labelingSpec', 'bisQcoChecked'])
+        && docs.businessLicense is bool
+        && docs.exportLicense is bool
+        && docs.materialCert is bool
+        && docs.ipClearance is bool
+        && docs.labelingSpec is bool
+        && docs.bisQcoChecked is bool;
+    }
+
+    function isValidSupplier(data, supplierId) {
+      return data.keys().hasAll(['id', 'name', 'country', 'city', 'channel', 'entityType', 'verificationStatus', 'incotermDefault', 'docs', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'name', 'country', 'city', 'province', 'channel', 'entityType',
+          'verificationStatus', 'incotermDefault', 'paymentTerms', 'leadTimeDays',
+          'sampleLeadDays', 'defectPolicy', 'tradeAssurance', 'evidenceId',
+          'listingUrl', 'categories', 'scorecard', 'docs', 'notes', 'updatedAt'
+        ])
+        && data.id == supplierId
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 10
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 100
+        && (!('province' in data) || isShortString(data.province, 100))
+        && data.channel is string && data.channel.size() >= 1 && data.channel.size() <= 50
+        && data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 60
+        && data.verificationStatus in ['Verified', 'In Review', 'Unverified', 'Blocked']
+        && data.incotermDefault in ['FOB', 'EXW', 'CIF', 'DDP']
+        && (!('paymentTerms' in data) || isShortString(data.paymentTerms, 200))
+        && (!('leadTimeDays' in data) || isNullableNumber(data.leadTimeDays, 0, 365))
+        && (!('sampleLeadDays' in data) || isNullableNumber(data.sampleLeadDays, 0, 180))
+        && (!('defectPolicy' in data) || isShortString(data.defectPolicy, 200))
+        && (!('tradeAssurance' in data) || data.tradeAssurance is bool)
+        && (!('evidenceId' in data) || isShortString(data.evidenceId, 80))
+        && (!('listingUrl' in data) || isValidUrlOrEmpty(data.listingUrl, 600))
+        && (!('categories' in data) || (data.categories is list && data.categories.size() <= 10 && (data.categories.size() == 0 || data.categories[0] is string)))
+        && (!('scorecard' in data) || data.scorecard is map)
+        && isValidSupplierDocs(data.docs)
+        && (!('notes' in data) || isShortString(data.notes, 1500))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSku(data, skuId) {
+      return data.keys().hasAll(['id', 'title', 'category', 'complianceStatus', 'proposedQty', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'title', 'category', 'image', 'hsnCode', 'bcdPct', 'igstPct',
+          'outputGstPct', 'indianBenchmarkInr', 'benchmarkNote', 'sellingPriceInr',
+          'packagingInr', 'deliveryInr', 'marketplaceFeePct', 'marketplaceFixedInr',
+          'paymentGatewayPct', 'cacInr', 'rtoRatePct', 'defectRatePct',
+          'reverseShipInr', 'packedWeightGrams', 'lengthCm', 'widthCm', 'heightCm',
+          'complianceStatus', 'complianceNotes', 'evidenceTier', 'defaultQuoteId',
+          'proposedQty', 'updatedAt'
+        ])
+        && data.id == skuId
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && (!('image' in data) || isValidUrlOrEmpty(data.image, 300))
+        && (!('hsnCode' in data) || isShortString(data.hsnCode, 32))
+        && (!('bcdPct' in data) || isNullableString(data.bcdPct, 32))
+        && (!('igstPct' in data) || isNullableString(data.igstPct, 32))
+        && (!('outputGstPct' in data) || isNullableString(data.outputGstPct, 32))
+        && (!('indianBenchmarkInr' in data) || isNullableString(data.indianBenchmarkInr, 32))
+        && (!('benchmarkNote' in data) || isShortString(data.benchmarkNote, 300))
+        && (!('sellingPriceInr' in data) || isNullableString(data.sellingPriceInr, 32))
+        && (!('packagingInr' in data) || isNullableString(data.packagingInr, 32))
+        && (!('deliveryInr' in data) || isNullableString(data.deliveryInr, 32))
+        && (!('marketplaceFeePct' in data) || isNullableString(data.marketplaceFeePct, 32))
+        && (!('marketplaceFixedInr' in data) || isNullableString(data.marketplaceFixedInr, 32))
+        && (!('paymentGatewayPct' in data) || isNullableString(data.paymentGatewayPct, 32))
+        && (!('cacInr' in data) || isNullableString(data.cacInr, 32))
+        && (!('rtoRatePct' in data) || isNullableString(data.rtoRatePct, 32))
+        && (!('defectRatePct' in data) || isNullableString(data.defectRatePct, 32))
+        && (!('reverseShipInr' in data) || isNullableString(data.reverseShipInr, 32))
+        && (!('packedWeightGrams' in data) || isNullableNumber(data.packedWeightGrams, 0, 1000000))
+        && (!('lengthCm' in data) || isNullableNumber(data.lengthCm, 0, 1000))
+        && (!('widthCm' in data) || isNullableNumber(data.widthCm, 0, 1000))
+        && (!('heightCm' in data) || isNullableNumber(data.heightCm, 0, 1000))
+        && data.complianceStatus is string && data.complianceStatus.size() <= 40
+        && (!('complianceNotes' in data) || isShortString(data.complianceNotes, 600))
+        && (!('evidenceTier' in data) || isShortString(data.evidenceTier, 120))
+        && (!('defaultQuoteId' in data) || data.defaultQuoteId == null || isValidId(data.defaultQuoteId))
+        && data.proposedQty is number && data.proposedQty >= 0 && data.proposedQty <= 10000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRfq(data, rfqId) {
+      return data.keys().hasAll(['id', 'skuId', 'skuTitle', 'title', 'targetQty', 'status', 'invitedSupplierIds', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'skuId', 'skuTitle', 'title', 'targetQty', 'targetIncoterms',
+          'deadline', 'status', 'requirements', 'invitedSupplierIds', 'updatedAt'
+        ])
+        && data.id == rfqId
+        && isValidId(data.id)
+        && isValidId(data.skuId)
+        && data.skuTitle is string && data.skuTitle.size() >= 1 && data.skuTitle.size() <= 200
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.targetQty is number && data.targetQty >= 1 && data.targetQty <= 10000
+        && (!('targetIncoterms' in data) || isShortString(data.targetIncoterms, 100))
+        && (!('deadline' in data) || isShortString(data.deadline, 32))
+        && data.status is string && data.status.size() <= 40
+        && (!('requirements' in data) || isShortString(data.requirements, 1500))
+        && data.invitedSupplierIds is list && data.invitedSupplierIds.size() <= 25
+        && (data.invitedSupplierIds.size() == 0 || data.invitedSupplierIds[0] is string)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuote(data, quoteId) {
+      return data.keys().hasAll(['id', 'rfqId', 'skuId', 'supplierId', 'label', 'currency', 'incoterm', 'status', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'rfqId', 'skuId', 'supplierId', 'label', 'currency', 'incoterm',
+          'unitPrice', 'priceTiers', 'unitAddonForeign', 'moq', 'proposedQty',
+          'packedWeightGrams', 'lengthCm', 'widthCm', 'heightCm',
+          'freightRatePerKgInr', 'freightUnitInrOverride', 'inspectionFeeInr',
+          'wireFeeInr', 'exwPickupInr', 'chaFeeInr', 'leadTimeDays',
+          'sampleCostUsd', 'status', 'sourceTag', 'updatedAt'
+        ])
+        && data.id == quoteId
+        && isValidId(data.id)
+        && isShortString(data.rfqId, 64)
+        && isValidId(data.skuId)
+        && isValidId(data.supplierId)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+        && data.currency in ['USD', 'CNY', 'INR']
+        && data.incoterm in ['FOB', 'EXW', 'CIF', 'DDP']
+        && (!('unitPrice' in data) || isNullableString(data.unitPrice, 32))
+        && (!('priceTiers' in data) || (data.priceTiers is list && data.priceTiers.size() <= 10))
+        && (!('unitAddonForeign' in data) || isNullableString(data.unitAddonForeign, 32))
+        && (!('moq' in data) || isNullableNumber(data.moq, 0, 100000))
+        && (!('proposedQty' in data) || isNullableNumber(data.proposedQty, 0, 100000))
+        && (!('packedWeightGrams' in data) || isNullableNumber(data.packedWeightGrams, 0, 1000000))
+        && (!('lengthCm' in data) || isNullableNumber(data.lengthCm, 0, 1000))
+        && (!('widthCm' in data) || isNullableNumber(data.widthCm, 0, 1000))
+        && (!('heightCm' in data) || isNullableNumber(data.heightCm, 0, 1000))
+        && (!('freightRatePerKgInr' in data) || isNullableString(data.freightRatePerKgInr, 32))
+        && (!('freightUnitInrOverride' in data) || isNullableString(data.freightUnitInrOverride, 32))
+        && (!('inspectionFeeInr' in data) || isNullableString(data.inspectionFeeInr, 32))
+        && (!('wireFeeInr' in data) || isNullableString(data.wireFeeInr, 32))
+        && (!('exwPickupInr' in data) || isNullableString(data.exwPickupInr, 32))
+        && (!('chaFeeInr' in data) || isNullableString(data.chaFeeInr, 32))
+        && (!('leadTimeDays' in data) || isNullableNumber(data.leadTimeDays, 0, 365))
+        && (!('sampleCostUsd' in data) || isNullableString(data.sampleCostUsd, 32))
+        && data.status in ['Comparing', 'Shortlisted', 'Awarded', 'Rejected', 'Blocked']
+        && (!('sourceTag' in data) || isShortString(data.sourceTag, 160))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseOrder(data, poId) {
+      return data.keys().hasAll(['id', 'skuId', 'skuTitle', 'supplierId', 'quoteId', 'qty', 'status', 'incoterm', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'rfqId', 'skuId', 'skuTitle', 'supplierId', 'quoteId',
+          'qty', 'status', 'eta', 'incoterm', 'milestones', 'notes', 'updatedAt'
+        ])
+        && data.id == poId
+        && isValidId(data.id)
+        && (!('rfqId' in data) || isShortString(data.rfqId, 64))
+        && isValidId(data.skuId)
+        && data.skuTitle is string && data.skuTitle.size() >= 1 && data.skuTitle.size() <= 200
+        && isValidId(data.supplierId)
+        && isValidId(data.quoteId)
+        && data.qty is number && data.qty >= 1 && data.qty <= 10000
+        && data.status in [
+          'Draft', 'Compliance Gate', 'Quote Locked', 'Deposit Paid (30%)',
+          'In Production', 'QC Inspection', 'In Transit', 'Customs Clearance',
+          'Received', 'Cancelled'
+        ]
+        && (!('eta' in data) || isShortString(data.eta, 32))
+        && isShortString(data.incoterm, 80)
+        && (!('milestones' in data) || (data.milestones is list && data.milestones.size() <= 15))
+        && (!('notes' in data) || isShortString(data.notes, 1000))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, eventId) {
+      return data.keys().hasAll(['id', 'actorUid', 'actor', 'actorRole', 'action', 'target', 'delta', 'ts', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'actor', 'actorRole', 'action', 'target', 'delta', 'ts', 'createdAt'])
+        && data.id == eventId
+        && isValidId(data.id)
+        && data.actorUid == request.auth.uid
+        && isValidId(data.actorUid)
+        && isShortString(data.actor, 140)
+        && isShortString(data.actorRole, 40)
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 240
+        && isShortString(data.target, 120)
+        && isShortString(data.delta, 240)
+        && isShortString(data.ts, 40)
+        && data.createdAt == request.time;
+    }
+
+    function isValidSeedMeta(data) {
+      return data.keys().hasAll(['seeded', 'seededBy', 'version', 'updatedAt'])
+        && data.keys().hasOnly(['seeded', 'seededBy', 'version', 'updatedAt'])
+        && data.seeded is bool
+        && data.seededBy == request.auth.uid
+        && data.version is int && data.version >= 1 && data.version <= 100
+        && data.updatedAt == request.time;
+    }
+
+    // Users & RBAC profiles (PII split into /private/profile)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isValidUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().role == 'pending' && incoming().status == 'pending' && incoming().supplierId == '')
+          || (isOwner(userId) && isBootstrappedAdmin() && incoming().role == 'buyer_admin' && incoming().status == 'active' && incoming().supplierId == '')
+          || isAdmin()
+        );
+
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'supplierId', 'updatedAt']))
+          || (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'profile' && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create, update: if isValidId(userId)
+          && docId == 'profile'
+          && isVerified()
+          && (isOwner(userId) || isAdmin())
+          && isValidUserPrivate(incoming())
+          && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+    }
+
+    // Read-only admin marker documents
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow write: if false;
+    }
+
+    // Global FX/logistics/policy settings (buyer read, admin write)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isBuyer();
+      allow list: if false;
+      allow create, update: if isValidId(settingId)
+        && isAdmin()
+        && isValidSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Suppliers (buyer RW, supplier read own + toggle docs checklist only)
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && (isBuyer() || isSupplierFor(supplierId));
+      allow list: if isBuyer() || (isActiveSupplier() && resource.data.id == myUserDoc().supplierId);
+      allow create: if isValidId(supplierId)
+        && isBuyer()
+        && isValidSupplier(incoming(), supplierId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(supplierId)
+        && isValidSupplier(incoming(), supplierId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (
+          isBuyer()
+          || (isSupplierFor(supplierId) && incoming().diff(existing()).affectedKeys().hasOnly(['docs', 'updatedAt']))
+        );
+      allow delete: if isValidId(supplierId) && isAdmin();
+    }
+
+    // SKUs (STRICTLY BUYER-ONLY: hides selling price, margins, CAC, RTO from suppliers)
+    match /skus/{skuId} {
+      allow get: if isValidId(skuId) && isBuyer();
+      allow list: if isBuyer();
+      allow create: if isValidId(skuId)
+        && isBuyer()
+        && isValidSku(incoming(), skuId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(skuId)
+        && isBuyer()
+        && isValidSku(incoming(), skuId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(skuId) && isAdmin();
+    }
+
+    // RFQs (buyer RW, invited suppliers read only)
+    match /rfqs/{rfqId} {
+      allow get: if isValidId(rfqId) && (
+        isBuyer()
+        || (isActiveSupplier() && myUserDoc().supplierId in existing().invitedSupplierIds)
+      );
+      allow list: if isBuyer() || (isActiveSupplier() && myUserDoc().supplierId in resource.data.invitedSupplierIds);
+      allow create: if isValidId(rfqId)
+        && isBuyer()
+        && isValidRfq(incoming(), rfqId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(rfqId)
+        && isBuyer()
+        && isValidRfq(incoming(), rfqId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(rfqId) && isAdmin();
+    }
+
+    // Quotes (strictly isolated to supplierId for supplier role; Awarded quotes locked for analyst/supplier)
+    match /quotes/{quoteId} {
+      allow get: if isValidId(quoteId) && (isBuyer() || isSupplierFor(existing().supplierId));
+      allow list: if isBuyer() || (isActiveSupplier() && resource.data.supplierId == myUserDoc().supplierId);
+      allow create: if isValidId(quoteId)
+        && isValidQuote(incoming(), quoteId)
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+        && (
+          isBuyer()
+          || (
+            isSupplierFor(incoming().supplierId)
+            && incoming().status == 'Comparing'
+            && incoming().rfqId.size() > 0
+            && exists(/databases/$(database)/documents/rfqs/$(incoming().rfqId))
+            && myUserDoc().supplierId in get(/databases/$(database)/documents/rfqs/$(incoming().rfqId)).data.invitedSupplierIds
+          )
+        );
+      allow update: if isValidId(quoteId)
+        && isValidQuote(incoming(), quoteId)
+        && incoming().id == existing().id
+        && incoming().supplierId == existing().supplierId
+        && incoming().skuId == existing().skuId
+        && incoming().rfqId == existing().rfqId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isActiveBuyerAnalyst() && existing().status != 'Awarded')
+          || (
+            isSupplierFor(existing().supplierId)
+            && !(existing().status in ['Awarded', 'Rejected', 'Blocked'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'label', 'currency', 'incoterm', 'unitPrice', 'priceTiers', 'moq',
+              'packedWeightGrams', 'lengthCm', 'widthCm', 'heightCm',
+              'leadTimeDays', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(quoteId) && isAdmin();
+    }
+
+    // Purchase Orders (suppliers read own; only buyer_admin promotes past Compliance Gate)
+    match /purchaseOrders/{poId} {
+      allow get: if isValidId(poId) && (isBuyer() || isSupplierFor(existing().supplierId));
+      allow list: if isBuyer() || (isActiveSupplier() && resource.data.supplierId == myUserDoc().supplierId);
+      allow create: if isValidId(poId)
+        && isBuyer()
+        && isValidPurchaseOrder(incoming(), poId)
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+        && (isAdmin() || incoming().status in ['Draft', 'Compliance Gate']);
+      allow update: if isValidId(poId)
+        && isValidPurchaseOrder(incoming(), poId)
+        && incoming().id == existing().id
+        && incoming().supplierId == existing().supplierId
+        && incoming().skuId == existing().skuId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isActiveBuyerAnalyst()
+            && existing().status in ['Draft', 'Compliance Gate']
+            && incoming().status in ['Draft', 'Compliance Gate']
+          )
+        );
+      allow delete: if isValidId(poId) && isAdmin();
+    }
+
+    // Append-only audit logs (buyer reads, buyer/active supplier appends, zero update/delete)
+    match /auditLogs/{eventId} {
+      allow get: if isValidId(eventId) && isBuyer();
+      allow list: if isBuyer();
+      allow create: if isValidId(eventId)
+        && isValidAuditLog(incoming(), eventId)
+        && (isBuyer() || isActiveSupplier());
+      allow update, delete: if false;
+    }
+
+    // One-time seed sentinel
+    match /meta/{docId} {
+      allow get: if isValidId(docId) && isBuyer();
+      allow list: if false;
+      allow create, update: if isValidId(docId)
+        && docId == 'seedStatus'
+        && isAdmin()
+        && isValidSeedMeta(incoming());
+      allow delete: if false;
+    }
+  }
+}

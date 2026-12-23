@@ -1,0 +1,667 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "RBAC workspace profile for authenticated users. Non-PII fields only; email is isolated in users/{userId}/private/profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["pending", "buyer_admin", "buyer_analyst", "supplier"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "active", "revoked"]
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "status", "supplierId", "createdAt", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Isolated PII document storing user email and avatar URL, readable strictly by owner or buyer_admin.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "photoUrl", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Read-only admin membership marker document.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": ["enabled"]
+    },
+    "Settings": {
+      "title": "Settings",
+      "description": "Global FX, logistics, customs, gate policy, and stress shock assumptions (buyer read, admin write).",
+      "type": "object",
+      "properties": {
+        "precision": {
+          "type": "integer"
+        },
+        "fx": {
+          "type": "object"
+        },
+        "logistics": {
+          "type": "object"
+        },
+        "customs": {
+          "type": "object"
+        },
+        "domestic": {
+          "type": "object"
+        },
+        "gates": {
+          "type": "object"
+        },
+        "stressShocks": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["precision", "fx", "logistics", "customs", "domestic", "gates", "stressShocks", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "China-first supplier record with compliance checklist.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "province": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "channel": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "entityType": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["Verified", "In Review", "Unverified", "Blocked"]
+        },
+        "incotermDefault": {
+          "type": "string",
+          "enum": ["FOB", "EXW", "CIF", "DDP"]
+        },
+        "paymentTerms": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "leadTimeDays": {
+          "type": "number"
+        },
+        "sampleLeadDays": {
+          "type": "number"
+        },
+        "defectPolicy": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "tradeAssurance": {
+          "type": "boolean"
+        },
+        "evidenceId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "listingUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "categories": {
+          "type": "array"
+        },
+        "scorecard": {
+          "type": "object"
+        },
+        "docs": {
+          "type": "object"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "country", "city", "channel", "entityType", "verificationStatus", "incotermDefault", "docs", "updatedAt"]
+    },
+    "Sku": {
+      "title": "Sku",
+      "description": "Buyer-only SKU unit economics record (never readable by supplier role).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "hsnCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "bcdPct": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "igstPct": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "outputGstPct": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "indianBenchmarkInr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "benchmarkNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "sellingPriceInr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "packagingInr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "deliveryInr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "marketplaceFeePct": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "marketplaceFixedInr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "paymentGatewayPct": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "cacInr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "rtoRatePct": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "defectRatePct": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "reverseShipInr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "packedWeightGrams": {
+          "type": "number"
+        },
+        "lengthCm": {
+          "type": "number"
+        },
+        "widthCm": {
+          "type": "number"
+        },
+        "heightCm": {
+          "type": "number"
+        },
+        "complianceStatus": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "complianceNotes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "evidenceTier": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "defaultQuoteId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "proposedQty": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "title", "category", "complianceStatus", "proposedQty", "updatedAt"]
+    },
+    "Rfq": {
+      "title": "Rfq",
+      "description": "Supplier-visible RFQ record with non-sensitive skuTitle and invitedSupplierIds allowlist.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "skuId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "skuTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "targetQty": {
+          "type": "number"
+        },
+        "targetIncoterms": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "deadline": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "requirements": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "invitedSupplierIds": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "skuId", "skuTitle", "title", "targetQty", "status", "invitedSupplierIds", "updatedAt"]
+    },
+    "Quote": {
+      "title": "Quote",
+      "description": "Supplier quote strictly isolated to owning supplierId or buyer roles.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rfqId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "skuId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["USD", "CNY", "INR"]
+        },
+        "incoterm": {
+          "type": "string",
+          "enum": ["FOB", "EXW", "CIF", "DDP"]
+        },
+        "unitPrice": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "priceTiers": {
+          "type": "array"
+        },
+        "unitAddonForeign": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "moq": {
+          "type": "number"
+        },
+        "proposedQty": {
+          "type": "number"
+        },
+        "packedWeightGrams": {
+          "type": "number"
+        },
+        "lengthCm": {
+          "type": "number"
+        },
+        "widthCm": {
+          "type": "number"
+        },
+        "heightCm": {
+          "type": "number"
+        },
+        "freightRatePerKgInr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "freightUnitInrOverride": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "inspectionFeeInr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "wireFeeInr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "exwPickupInr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "chaFeeInr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "leadTimeDays": {
+          "type": "number"
+        },
+        "sampleCostUsd": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Comparing", "Shortlisted", "Awarded", "Rejected", "Blocked"]
+        },
+        "sourceTag": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "rfqId", "skuId", "supplierId", "label", "currency", "incoterm", "status", "updatedAt"]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Purchase order isolated to assigned supplierId or buyer roles; stage approvals beyond Compliance Gate require buyer_admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rfqId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "skuId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "skuTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "quoteId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "qty": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Draft",
+            "Compliance Gate",
+            "Quote Locked",
+            "Deposit Paid (30%)",
+            "In Production",
+            "QC Inspection",
+            "In Transit",
+            "Customs Clearance",
+            "Received",
+            "Cancelled"
+          ]
+        },
+        "eta": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "incoterm": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "milestones": {
+          "type": "array"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "skuId", "skuTitle", "supplierId", "quoteId", "qty", "status", "incoterm", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only immutable audit event log.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actor": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "actorRole": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "target": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "delta": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "ts": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "actorUid", "actor", "actorRole", "action", "target", "delta", "ts", "createdAt"]
+    },
+    "SeedMeta": {
+      "title": "SeedMeta",
+      "description": "One-time baseline seeding sentinel.",
+      "type": "object",
+      "properties": {
+        "seeded": {
+          "type": "boolean"
+        },
+        "seededBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "version": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["seeded", "seededBy", "version", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "RBAC user roles and status (non-PII)."
+    },
+    "/users/{userId}/private/profile": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Isolated PII email and avatar for each user."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted admin marker collection."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/Settings" },
+      "description": "Global FX, customs, logistics, and policy gate settings."
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Supplier records and compliance checklists."
+    },
+    "/skus/{skuId}": {
+      "schema": { "$ref": "#/entities/Sku" },
+      "description": "Buyer-only SKU unit economics records."
+    },
+    "/rfqs/{rfqId}": {
+      "schema": { "$ref": "#/entities/Rfq" },
+      "description": "RFQ records visible to buyers and invited suppliers only."
+    },
+    "/quotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/Quote" },
+      "description": "Quotes isolated by supplierId for external supplier users."
+    },
+    "/purchaseOrders/{poId}": {
+      "schema": { "$ref": "#/entities/PurchaseOrder" },
+      "description": "Purchase orders isolated by supplierId and stage-gated for analysts."
+    },
+    "/auditLogs/{eventId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only immutable audit events."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedMeta" },
+      "description": "Baseline seed sentinel document."
+    }
+  }
+}

@@ -16,6 +16,7 @@ import {
 } from './money.js';
 import { CHANNELS, PO_STAGES } from './seed.js';
 import { esc } from './store.js';
+import { ROLE_LABELS, ROLE_MATRIX, ROLES, canAwardQuote, canEditSettings, canPromotePo } from './auth.js';
 
 export const NAV_BUYER = [
   { id: 'overview', label: 'Control Tower', icon: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>' },
@@ -25,6 +26,7 @@ export const NAV_BUYER = [
   { id: 'rfqs', label: 'RFQ & Quote Compare', icon: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/>' },
   { id: 'pos', label: 'Purchase Orders', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>' },
   { id: 'settings', label: 'Audit & Assumptions', icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>' },
+  { id: 'access', label: 'Access & Roles', adminOnly: true, icon: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>' },
 ];
 
 export const NAV_SUPPLIER = [
@@ -479,8 +481,8 @@ export function renderRfqs(state) {
           <td class="nowrap">${statusBadge(q.status)}</td>
           <td>
             <div style="display:flex;flex-direction:column;gap:4px;">
-              <button class="btn btn-secondary btn-xs" data-action="award-quote" data-id="${esc(q.id)}" data-sku="${esc(rfq.skuId)}" data-qty="${rfq.targetQty}">Award</button>
-              <button class="btn btn-ghost btn-xs" data-action="edit-quote" data-id="${esc(q.id)}">Edit</button>
+              ${canAwardQuote(state.authProfile) ? `<button class="btn btn-secondary btn-xs" data-action="award-quote" data-id="${esc(q.id)}" data-sku="${esc(rfq.skuId)}" data-qty="${rfq.targetQty}">Award</button>` : `<span class="muted" style="font-size:10px;">Admin awards</span>`}
+              ${q.status !== 'Awarded' || canAwardQuote(state.authProfile) ? `<button class="btn btn-ghost btn-xs" data-action="edit-quote" data-id="${esc(q.id)}">Edit</button>` : ''}
             </div>
           </td>
         </tr>
@@ -575,8 +577,12 @@ export function renderPos(state) {
         <td class="num" style="font-weight:600;">${formatInr(econ?.pilotCashTotal, d)}</td>
         <td class="num">${formatInr(depositMicro, d)}</td>
         <td>
-          <select class="select-sm po-status-select" data-po-id="${esc(po.id)}" style="width:auto;">
-            ${PO_STAGES.map((st) => `<option value="${esc(st)}" ${po.status === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}
+          <select class="select-sm po-status-select" data-po-id="${esc(po.id)}" style="width:auto;" ${!canPromotePo(state.authProfile) && !['Draft', 'Compliance Gate'].includes(po.status) ? 'disabled' : ''}>
+            ${PO_STAGES.map((st) => {
+              const adminOnlyStage = !['Draft', 'Compliance Gate'].includes(st);
+              const disabledOpt = adminOnlyStage && !canPromotePo(state.authProfile) && st !== po.status;
+              return `<option value="${esc(st)}" ${po.status === st ? 'selected' : ''} ${disabledOpt ? 'disabled' : ''}>${esc(st)}${disabledOpt ? ' (Admin)' : ''}</option>`;
+            }).join('')}
           </select>
         </td>
         <td>
@@ -643,39 +649,39 @@ export function renderSettings(state) {
           <div class="row-between">
             <div>
               <h2 class="section-title">Global FX, Customs & Cost Assumptions</h2>
-              <p class="section-sub">Changes recalculate every SKU, quote comparison & PO cap instantly</p>
+              <p class="section-sub">${canEditSettings(state.authProfile) ? 'Changes recalculate every SKU, quote comparison & PO cap instantly' : 'Read-only for Buyer Analyst. Only Buyer Admin can edit global assumptions.'}</p>
             </div>
-            <button type="submit" class="btn btn-primary btn-sm">Apply & Recalculate</button>
+            ${canEditSettings(state.authProfile) ? '<button type="submit" class="btn btn-primary btn-sm">Apply & Recalculate</button>' : '<span class="badge warn">Admin Only</span>'}
           </div>
 
           <div class="micro-label">FX & Remittance</div>
           <div class="field-grid">
-            <div class="field"><label>USD / INR Base</label><input name="fx.usdInr" class="input mono" value="${esc(s.fx.usdInr)}" /></div>
-            <div class="field"><label>CNY / INR Base</label><input name="fx.cnyInr" class="input mono" value="${esc(s.fx.cnyInr)}" /></div>
-            <div class="field"><label>Bank FX Spread %</label><input name="fx.bankSpreadPct" class="input mono" value="${esc(s.fx.bankSpreadPct)}" /></div>
-            <div class="field"><label>Wire / SWIFT Fee (₹/PO)</label><input name="fx.wireFeeInr" class="input mono" value="${esc(s.fx.wireFeeInr)}" /></div>
-            <div class="field"><label>Vol Divisor (cm³/kg)</label><input name="logistics.volumetricDivisor" class="input mono" value="${esc(s.logistics.volumetricDivisor)}" /></div>
-            <div class="field"><label>Default EXW Pickup (₹)</label><input name="logistics.defaultExwPickupInr" class="input mono" value="${esc(s.logistics.defaultExwPickupInr)}" /></div>
+            <div class="field"><label>USD / INR Base</label><input name="fx.usdInr" class="input mono" value="${esc(s.fx.usdInr)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
+            <div class="field"><label>CNY / INR Base</label><input name="fx.cnyInr" class="input mono" value="${esc(s.fx.cnyInr)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
+            <div class="field"><label>Bank FX Spread %</label><input name="fx.bankSpreadPct" class="input mono" value="${esc(s.fx.bankSpreadPct)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
+            <div class="field"><label>Wire / SWIFT Fee (₹/PO)</label><input name="fx.wireFeeInr" class="input mono" value="${esc(s.fx.wireFeeInr)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
+            <div class="field"><label>Vol Divisor (cm³/kg)</label><input name="logistics.volumetricDivisor" class="input mono" value="${esc(s.logistics.volumetricDivisor)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
+            <div class="field"><label>Default EXW Pickup (₹)</label><input name="logistics.defaultExwPickupInr" class="input mono" value="${esc(s.logistics.defaultExwPickupInr)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
           </div>
 
           <div class="micro-label">Customs & Taxes (India)</div>
           <div class="field-grid">
-            <div class="field"><label>Notional Ins. %</label><input name="customs.defaultInsurancePct" class="input mono" value="${esc(s.customs.defaultInsurancePct)}" /></div>
-            <div class="field"><label>SWS (% of BCD)</label><input name="customs.swsPctOfBcd" class="input mono" value="${esc(s.customs.swsPctOfBcd)}" /></div>
-            <div class="field"><label>Default CHA Fee (₹)</label><input name="logistics.defaultChaFeeInr" class="input mono" value="${esc(s.logistics.defaultChaFeeInr)}" /></div>
+            <div class="field"><label>Notional Ins. %</label><input name="customs.defaultInsurancePct" class="input mono" value="${esc(s.customs.defaultInsurancePct)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
+            <div class="field"><label>SWS (% of BCD)</label><input name="customs.swsPctOfBcd" class="input mono" value="${esc(s.customs.swsPctOfBcd)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
+            <div class="field"><label>Default CHA Fee (₹)</label><input name="logistics.defaultChaFeeInr" class="input mono" value="${esc(s.logistics.defaultChaFeeInr)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
           </div>
           <label class="check-item">
             <span><strong>ITC Eligible (Registered GST)</strong>: subtract IGST from Economic COGS (still counted in ₹100k Cash Cap!)</span>
-            <input type="checkbox" name="customs.itcEligible" ${s.customs.itcEligible ? 'checked' : ''} />
+            <input type="checkbox" name="customs.itcEligible" ${s.customs.itcEligible ? 'checked' : ''} ${canEditSettings(state.authProfile) ? '' : 'disabled'} />
           </label>
 
           <div class="micro-label">Downside Stress Shocks</div>
           <div class="field-grid">
-            <div class="field"><label>FX Shock (+%)</label><input name="stressShocks.fxPct" class="input mono" value="${esc(s.stressShocks.fxPct)}" /></div>
-            <div class="field"><label>Freight Shock (+%)</label><input name="stressShocks.freightPct" class="input mono" value="${esc(s.stressShocks.freightPct)}" /></div>
-            <div class="field"><label>Selling Price Shock (%)</label><input name="stressShocks.sellingPricePct" class="input mono" value="${esc(s.stressShocks.sellingPricePct)}" /></div>
-            <div class="field"><label>CAC Shock (+%)</label><input name="stressShocks.cacPct" class="input mono" value="${esc(s.stressShocks.cacPct)}" /></div>
-            <div class="field"><label>RTO Shock (+pp)</label><input name="stressShocks.rtoPp" class="input mono" value="${esc(s.stressShocks.rtoPp)}" /></div>
+            <div class="field"><label>FX Shock (+%)</label><input name="stressShocks.fxPct" class="input mono" value="${esc(s.stressShocks.fxPct)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
+            <div class="field"><label>Freight Shock (+%)</label><input name="stressShocks.freightPct" class="input mono" value="${esc(s.stressShocks.freightPct)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
+            <div class="field"><label>Selling Price Shock (%)</label><input name="stressShocks.sellingPricePct" class="input mono" value="${esc(s.stressShocks.sellingPricePct)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
+            <div class="field"><label>CAC Shock (+%)</label><input name="stressShocks.cacPct" class="input mono" value="${esc(s.stressShocks.cacPct)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
+            <div class="field"><label>RTO Shock (+pp)</label><input name="stressShocks.rtoPp" class="input mono" value="${esc(s.stressShocks.rtoPp)}" ${canEditSettings(state.authProfile) ? '' : 'disabled'} /></div>
           </div>
 
           <div class="muted" style="font-size:11.5px;">${esc(s.fx.sourceNote)}</div>
@@ -683,16 +689,12 @@ export function renderSettings(state) {
 
         <div class="stack-md">
           <div class="panel stack-sm">
-            <h2 class="section-title">Data Backup & Backend Readiness</h2>
-            <p class="section-sub">Prototype stores edits locally in your browser. Export JSON to share exact scenarios or inspect the Firestore collections ready for live deployment.</p>
+            <h2 class="section-title">Cloud Persistence & Security Rules</h2>
+            <p class="section-sub">Backed by Firebase Authentication and Firestore with server-enforced RBAC rules isolating suppliers strictly to their assigned records.</p>
             <div class="row" style="margin-top:6px;">
               <button class="btn btn-secondary btn-sm" id="btn-export-json">Export JSON Backup</button>
-              <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
-                Import JSON
-                <input id="input-import-json" type="file" accept="application/json" style="display:none;" />
-              </label>
               <button class="btn btn-secondary btn-sm" data-action="open-schema">Firestore Schema</button>
-              <button class="btn btn-danger btn-sm" id="btn-reset-demo">Reset Baseline</button>
+              ${canEditSettings(state.authProfile) ? '<button class="btn btn-danger btn-sm" id="btn-reset-demo">Reset Baseline Seed</button>' : ''}
             </div>
           </div>
 
@@ -742,10 +744,13 @@ export function renderSettings(state) {
 export function renderSupplierPortal(state, tab = 'sup-home') {
   const supId = state.settings.previewSupplierId;
   const sup = state.suppliers.find((s) => s.id === supId) || state.suppliers[0];
+  if (!sup) {
+    return `<div class="panel"><h2 class="section-title">No Supplier Record Assigned</h2><p class="section-sub">Ask a Buyer Admin to bind your account to an active supplier ID under Access & Roles.</p></div>`;
+  }
   const myQuotes = state.quotes.filter((q) => q.supplierId === sup.id);
   const myPos = state.pos.filter((p) => p.supplierId === sup.id);
   const relevantRfqIds = new Set([...myQuotes.map((q) => q.rfqId), ...myPos.map((p) => p.rfqId)]);
-  const myRfqs = state.rfqs.filter((r) => relevantRfqIds.has(r.id));
+  const myRfqs = state.rfqs.filter((r) => relevantRfqIds.has(r.id) || (Array.isArray(r.invitedSupplierIds) && r.invitedSupplierIds.includes(sup.id)));
 
   const docEntries = [
     ['businessLicense', 'Business License (营业执照)'],
@@ -780,7 +785,7 @@ export function renderSupplierPortal(state, tab = 'sup-home') {
                 <span>Target Qty: <strong class="mono">${r.targetQty}</strong></span>
                 <span>Incoterm: <strong>${esc(r.targetIncoterms)}</strong></span>
                 <span>Deadline: <strong class="mono">${esc(r.deadline)}</strong></span>
-                <span>SKU Ref: <strong class="mono">${esc(sku?.id || '')}</strong></span>
+                <span>SKU Ref: <strong class="mono">${esc(r.skuId || sku?.id || '')}</strong>${r.skuTitle ? ` (${esc(r.skuTitle)})` : ''}</span>
               </div>
               <div class="row" style="margin-top:6px;">
                 ${q ? `<button class="btn btn-primary btn-sm" data-action="edit-quote" data-id="${esc(q.id)}">Update My Quote (${esc(q.id)})</button>` : `<button class="btn btn-primary btn-sm" data-action="new-quote" data-rfq="${esc(r.id)}" data-sku="${esc(r.skuId)}">Submit Quote</button>`}
@@ -813,7 +818,7 @@ export function renderSupplierPortal(state, tab = 'sup-home') {
                 return `
                   <tr>
                     <td class="mono" style="font-weight:700;">${esc(po.id)}</td>
-                    <td>${esc(sku?.title || po.skuId)}</td>
+                    <td>${esc(po.skuTitle || sku?.title || po.skuId)}</td>
                     <td class="num">${po.qty}</td>
                     <td>${esc(po.incoterm)}</td>
                     <td class="num">${q ? formatFx(toMicro(q.unitPrice), q.currency, 4) : '-'}</td>
@@ -1113,35 +1118,173 @@ Ref SKU: ${sku?.id || ''} | Deadline: ${rfq.deadline}`;
   `;
 }
 
+export function renderAccessControl(users = [], suppliers = [], currentProfile = null, loading = false) {
+  const activeCount = users.filter((u) => u.status === 'active').length;
+  const adminCount = users.filter((u) => u.role === 'buyer_admin' && u.status === 'active').length;
+  const supplierCount = users.filter((u) => u.role === 'supplier' && u.status === 'active').length;
+  const pendingCount = users.filter((u) => u.status === 'pending' || u.role === 'pending').length;
+
+  const userRows = users.map((u) => {
+    const isSelf = currentProfile && u.uid === currentProfile.uid;
+    return `
+      <tr data-user-row="${esc(u.uid)}">
+        <td>
+          <div style="font-weight:600;">${esc(u.displayName)} ${isSelf ? '<span class="badge accent">You</span>' : ''}</div>
+          <div class="muted mono" style="font-size:11px;">${esc(u.email || u.uid)}</div>
+        </td>
+        <td>
+          <select class="select-sm rbac-role-select" data-uid="${esc(u.uid)}" ${isSelf ? 'disabled' : ''}>
+            ${ROLES.map((r) => `<option value="${esc(r)}" ${u.role === r ? 'selected' : ''}>${esc(ROLE_LABELS[r])}</option>`).join('')}
+          </select>
+        </td>
+        <td>
+          <select class="select-sm rbac-status-select" data-uid="${esc(u.uid)}" ${isSelf ? 'disabled' : ''}>
+            ${['active', 'pending', 'revoked'].map((st) => `<option value="${esc(st)}" ${u.status === st ? 'selected' : ''}>${esc(st.charAt(0).toUpperCase() + st.slice(1))}</option>`).join('')}
+          </select>
+        </td>
+        <td>
+          <select class="select-sm rbac-supplier-select" data-uid="${esc(u.uid)}" ${u.role !== 'supplier' ? 'disabled' : ''}>
+            <option value="">None</option>
+            ${suppliers.map((s) => `<option value="${esc(s.id)}" ${u.supplierId === s.id ? 'selected' : ''}>${esc(s.id)} - ${esc(s.name)}</option>`).join('')}
+          </select>
+        </td>
+        <td class="nowrap">
+          ${isSelf
+            ? '<span class="muted" style="font-size:11px;">Protected</span>'
+            : `<button class="btn btn-primary btn-xs rbac-save-btn" data-action="save-user-role" data-uid="${esc(u.uid)}">Save</button>`}
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  const matrixRows = ROLE_MATRIX.map((row) => {
+    const cell = (val) => {
+      const cls = val === 'Blocked' ? 'text-fail' : val.startsWith('Full') ? 'text-pass' : 'text-warn';
+      return `<td class="${cls}" style="font-weight:500;">${esc(val)}</td>`;
+    };
+    return `
+      <tr>
+        <td style="font-weight:600;">${esc(row.capability)}</td>
+        ${cell(row.buyer_admin)}
+        ${cell(row.buyer_analyst)}
+        ${cell(row.supplier)}
+        ${cell(row.pending)}
+      </tr>
+    `;
+  }).join('');
+
+  return `
+    <div class="stack-lg">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="micro-label">Active Accounts</div>
+          <div class="kpi-value">${activeCount}</div>
+          <div class="kpi-foot"><span>Total directory</span><span class="mono">${users.length}</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="micro-label">Buyer Admins</div>
+          <div class="kpi-value text-pass">${adminCount}</div>
+          <div class="kpi-foot">Full policy & approval rights</div>
+        </div>
+        <div class="kpi-card">
+          <div class="micro-label">Active Suppliers</div>
+          <div class="kpi-value">${supplierCount}</div>
+          <div class="kpi-foot">Strictly isolated by supplierId</div>
+        </div>
+        <div class="kpi-card">
+          <div class="micro-label">Pending Approval</div>
+          <div class="kpi-value ${pendingCount > 0 ? 'text-warn' : ''}">${pendingCount}</div>
+          <div class="kpi-foot">Zero data access until approved</div>
+        </div>
+      </div>
+
+      <div class="panel-flush">
+        <div class="panel-header">
+          <div>
+            <h2 class="section-title">User Directory & Role Assignment</h2>
+            <p class="section-sub">New Google sign-ins default to Pending Approval with zero database access until activated here. Supplier accounts must be bound to a specific Supplier ID.</p>
+          </div>
+          <button class="btn btn-secondary btn-sm" data-action="refresh-users">${loading ? 'Refreshing...' : 'Refresh Directory'}</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Bound Supplier ID</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>${userRows || '<tr><td colspan="5" class="muted" style="text-align:center;padding:24px;">No users loaded yet.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel-flush">
+        <div class="panel-header">
+          <div>
+            <h2 class="section-title">Server-Enforced RBAC Matrix</h2>
+            <p class="section-sub">Enforced in Firestore security rules, independent of client interface controls.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table compact">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>Buyer Admin</th>
+                <th>Buyer Analyst</th>
+                <th>Supplier</th>
+                <th>Pending</th>
+              </tr>
+            </thead>
+            <tbody>${matrixRows}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 export function renderSchemaDrawer() {
-  const schema = `// Proposed Firestore Schema (Ready for Google Cloud Connect)
-// Zero client-side trust: Security Rules isolate suppliers strictly by auth.uid / supplierId
+  const schema = `// Live Firestore Schema (Enforced by firestore.rules)
+// Zero client-side trust: Security Rules isolate suppliers strictly by /users/{uid}.supplierId
 
-/settings/global
-  fx: { usdInr, cnyInr, bankSpreadPct, wireFeeInr }
-  gates: { maxPilotUnits: 100, maxPilotCashInr: 100000, minContributionInr: 100, minMarginPct: 25 }
+/users/{userId}                 // owner/admin R | self create 'pending' only | admin sets role/status/supplierId
+  uid, displayName, role, status, supplierId, createdAt, updatedAt
 
-/suppliers/{supplierId}         // buyer: RW | supplier: R own doc, update docsChecklist only
-  name, country, city, channel, entityType, verificationStatus, incotermDefault, docs{}, scorecard{}
+/users/{userId}/private/profile // isolated PII: owner/admin R/W only
+  email, photoUrl, updatedAt
 
-/skus/{skuId}                   // buyer ONLY (hidden: sellingPriceInr, margin, CAC, RTO)
-  title, hsnCode, bcdPct, igstPct, sellingPriceInr, packagingInr, deliveryInr, cacInr, rtoRatePct
+/admins/{userId}                // read-only trusted admin marker docs
+  enabled
 
-/rfqs/{rfqId}                   // buyer: RW | invited supplier: R subset (no target price/margin)
-  skuId, title, targetQty, targetIncoterms, deadline, requirements, invitedSupplierIds[]
+/settings/global                // buyer R | buyer_admin W
+  precision, fx{}, logistics{}, customs{}, domestic{}, gates{}, stressShocks{}, updatedAt
 
-/quotes/{quoteId}               // buyer: RW | supplier: RW ONLY where supplierId == token.supplierId
-  rfqId, skuId, supplierId, currency, incoterm, priceTiers[], moq, packedWeightGrams, L, W, H
+/suppliers/{supplierId}         // buyer RW | supplier R own doc & toggle docs checklist only
+  id, name, country, city, channel, entityType, verificationStatus, incotermDefault, docs{}, scorecard{}, updatedAt
 
-/purchaseOrders/{poId}          // Cloud Function checks aggregate <=100 units & <=₹100,000 before approve
-  rfqId, skuId, supplierId, quoteId, qty, status, milestones[], lockedFxRateMicro
+/skus/{skuId}                   // STRICTLY BUYER-ONLY (hidden from suppliers: sellingPrice, margin, CAC, RTO)
+  id, title, hsnCode, bcdPct, igstPct, sellingPriceInr, packagingInr, deliveryInr, cacInr, rtoRatePct, updatedAt
 
-/auditLogs/{eventId}            // Append-only server timestamp log (never deletable by clients)
-  actorUid, role, action, target, deltaJson, createdAt`;
+/rfqs/{rfqId}                   // buyer RW | invited supplier R only (skuTitle denormalized, no prices)
+  id, skuId, skuTitle, title, targetQty, targetIncoterms, deadline, requirements, invitedSupplierIds[], updatedAt
+
+/quotes/{quoteId}               // buyer RW (award=admin) | supplier RW own non-awarded quotes only
+  id, rfqId, skuId, supplierId, label, currency, incoterm, priceTiers[], moq, packedWeightGrams, L, W, H, updatedAt
+
+/purchaseOrders/{poId}          // buyer RW (lock/approve=admin) | supplier R own POs only
+  id, rfqId, skuId, skuTitle, supplierId, quoteId, qty, status, eta, incoterm, milestones[], updatedAt
+
+/auditLogs/{eventId}            // Append-only server timestamp log (never updatable or deletable)
+  id, actorUid, actor, actorRole, action, target, delta, ts, createdAt`;
 
   return `
     <div class="stack-md">
-      <p class="muted" style="font-size:12.5px;margin:0;">When you're happy with the prototype and connect Google Cloud, these Firestore collections + Cloud Functions will replace <code>localStorage</code> with real authentication, RBAC security rules, and atomic pilot-cap enforcement.</p>
+      <p class="muted" style="font-size:12.5px;margin:0;">These Firestore collections and security rules are active for M2Commerce SupplyOS. Always review and harden rules before opening access broadly.</p>
       <div class="pre-box">${esc(schema)}</div>
     </div>
   `;

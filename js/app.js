@@ -1,12 +1,11 @@
 /**
- * M2Commerce SupplyOS - Application Controller
+ * M2Commerce SupplyOS - Application Controller (Firebase Auth + RBAC + Firestore)
  */
 
 import {
   calculateUnitEconomics,
   evaluatePilotPortfolio,
   formatInr,
-  formatMicro,
   fromMicro,
   mulMicro,
   toMicro,
@@ -14,17 +13,45 @@ import {
 import { CHANNELS, PO_STAGES } from './seed.js';
 import {
   buildLandedCostCsv,
-  clearState,
   downloadTextFile,
   esc,
   generateId,
-  loadState,
-  logAudit,
-  saveState,
 } from './store.js';
+import {
+  ROLE_LABELS,
+  canAwardQuote,
+  canEditSettings,
+  canManageUsers,
+  canPromotePo,
+  ensureUserProfile,
+  isActiveAdmin,
+  isBuyerRole,
+  isSupplierRole,
+  listAllUsers,
+  signInWithGoogle,
+  signOutUser,
+  subscribeUserProfile,
+  updateUserRole,
+  watchAuthState,
+} from './auth.js';
+import { initFirebase } from './firebase.js';
+import {
+  appendAuditLogDoc,
+  fallbackInitialState,
+  loadWorkspaceState,
+  savePoDoc,
+  saveQuoteDoc,
+  saveRfqDoc,
+  saveSettingsDoc,
+  saveSkuDoc,
+  saveSupplierDoc,
+  seedBaselineData,
+  updateSupplierDocsChecklist,
+} from './firestore-repo.js';
 import {
   NAV_BUYER,
   NAV_SUPPLIER,
+  renderAccessControl,
   renderCatalog,
   renderOverview,
   renderPos,
@@ -38,17 +65,58 @@ import {
   renderSuppliers,
   statusBadge,
 } from './views.js';
-import { handleOperationsClick, renderOperations } from './operations.js';
 
-let state = loadState();
-let currentView = state.settings.viewRole === 'supplier' ? 'sup-home' : 'overview';
+let authProfile = null;
+let profileUnsub = null;
+let fbUserCurrent = null;
+let state = fallbackInitialState();
+let adminUsers = [];
+let usersLoading = false;
+let currentView = 'overview';
+let adminPreviewRole = 'buyer';
 let filters = { supSearch: '', supChannel: 'ALL', supStatus: 'ALL' };
 let activeDrawer = null;
 
 const el = (id) => document.getElementById(id);
 
+function showAuthScreen(mode, errMsg = '') {
+  el('auth-gate').classList.remove('hidden');
+  el('app-shell').classList.add('hidden');
+  el('auth-loading').classList.toggle('hidden', mode !== 'loading');
+  el('auth-signin').classList.toggle('hidden', mode !== 'signin');
+  el('auth-pending').classList.toggle('hidden', mode !== 'pending');
+
+  const errEl = el('auth-error');
+  if (errMsg) {
+    errEl.textContent = errMsg;
+    errEl.classList.remove('hidden');
+  } else {
+    errEl.classList.add('hidden');
+    errEl.textContent = '';
+  }
+
+  if (mode === 'pending' && authProfile) {
+    const isRevoked = authProfile.status === 'revoked';
+    el('auth-pending-title').textContent = isRevoked ? 'Account Access Revoked' : 'Access Pending Approval';
+    const badge = el('auth-pending-badge');
+    badge.className = `badge ${isRevoked ? 'fail' : 'warn'}`;
+    badge.textContent = isRevoked ? 'Revoked' : 'Pending';
+    el('auth-pending-desc').textContent = isRevoked
+      ? 'Your access to M2Commerce SupplyOS has been revoked by a Buyer Admin. Contact your administrator if this is unexpected.'
+      : 'Your Google account is signed in, but a Buyer Admin must assign your role before you can view workspace records.';
+    el('auth-pending-name').textContent = authProfile.displayName || 'User';
+    el('auth-pending-email').textContent = authProfile.email || authProfile.uid;
+  }
+}
+
+function showAppShell() {
+  el('auth-gate').classList.add('hidden');
+  el('app-shell').classList.remove('hidden');
+}
+
 function toast(msg, type = '') {
   const root = el('toast-root');
+  if (!root) return;
   while (root.children.length >= 2) {
     root.firstElementChild.remove();
   }
@@ -56,7 +124,18 @@ function toast(msg, type = '') {
   div.className = `toast ${type}`;
   div.textContent = msg;
   root.appendChild(div);
-  setTimeout(() => div.remove(), 3000);
+  setTimeout(() => div.remove(), 3500);
+}
+
+function formatErrorToast(err, fallback = 'Operation failed') {
+  const raw = err instanceof Error ? err.message : String(err || fallback);
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed?.error) return parsed.error;
+  } catch {
+    // Plain error message
+  }
+  return raw || fallback;
 }
 
 function openDrawer({ kicker, title, html, meta = null }) {
@@ -75,34 +154,112 @@ function closeDrawer() {
   el('drawer').classList.add('hidden');
 }
 
-function commit(action, target, delta = '') {
-  logAudit(state, { action, target, delta });
-  saveState(state);
-  renderChrome();
+function effectiveViewRole() {
+  if (isSupplierRole(authProfile)) return 'supplier';
+  if (isActiveAdmin(authProfile)) return adminPreviewRole;
+  return 'buyer';
+}
+
+function syncStateMeta() {
+  state.authProfile = authProfile;
+  state.settings.viewRole = effectiveViewRole();
+  if (isSupplierRole(authProfile)) {
+    state.settings.previewSupplierId = authProfile.supplierId;
+  }
+}
+
+async function logAndRenderAudit(action, target, delta = '') {
+  if (!authProfile) return;
+  const entry = await appendAuditLogDoc(authProfile, { action, target, delta });
+  if (entry && isBuyerRole(authProfile)) {
+    state.auditLog.unshift({
+      ...entry,
+      createdAt: new Date(),
+    });
+    if (state.auditLog.length > 100) state.auditLog.length = 100;
+  }
+}
+
+async function refreshUsersDirectory() {
+  if (!canManageUsers(authProfile)) return;
+  usersLoading = true;
+  if (currentView === 'access') renderView();
+  try {
+    adminUsers = await listAllUsers();
+  } catch (err) {
+    toast(formatErrorToast(err, 'Failed to load user directory'), 'fail');
+  } finally {
+    usersLoading = false;
+    if (currentView === 'access') renderView();
+  }
+}
+
+function renderAccountFooter() {
+  if (!authProfile) return;
+  const avatarEl = el('account-avatar');
+  if (authProfile.photoUrl) {
+    avatarEl.innerHTML = `<img src="${esc(authProfile.photoUrl)}" alt="" referrerpolicy="no-referrer" />`;
+  } else {
+    const initials = (authProfile.displayName || 'U')
+      .split(/\s+/)
+      .map((p) => p[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase();
+    avatarEl.textContent = initials || 'U';
+  }
+  el('account-name').textContent = authProfile.displayName || 'User';
+  el('account-email').textContent = authProfile.email || '';
+  const roleBadge = el('account-role-badge');
+  roleBadge.textContent = ROLE_LABELS[authProfile.role] || authProfile.role;
+  roleBadge.className = `badge ${
+    authProfile.role === 'buyer_admin'
+      ? 'pass'
+      : authProfile.role === 'buyer_analyst'
+      ? 'accent'
+      : authProfile.role === 'supplier'
+      ? 'warn'
+      : ''
+  }`;
 }
 
 function renderChrome() {
+  syncStateMeta();
   const role = state.settings.viewRole;
-  const navItems = role === 'supplier' ? NAV_SUPPLIER : NAV_BUYER;
-  const portfolio = evaluatePilotPortfolio(state.pos, state.skus, state.quotes, state.settings);
+  const isAdmin = isActiveAdmin(authProfile);
+  const navItems = role === 'supplier'
+    ? NAV_SUPPLIER
+    : NAV_BUYER.filter((item) => !item.adminOnly || canManageUsers(authProfile));
+  const portfolio = role === 'buyer'
+    ? evaluatePilotPortfolio(state.pos, state.skus, state.quotes, state.settings)
+    : { capBreached: false, totalUnits: 0, maxUnits: 100, unitUtilizationPct: 0, unitOverflow: 0, totalCashMicro: 0n, cashUtilizationPct: 0, cashOverflowMicro: 0n };
 
-  // Role toggle pills
+  // Role toggle pills strictly for Buyer Admin preview only
+  el('role-switch-wrap').classList.toggle('hidden', !isAdmin);
   el('role-buyer-btn').classList.toggle('active', role === 'buyer');
   el('role-supplier-btn').classList.toggle('active', role === 'supplier');
-  el('supplier-picker-wrap').classList.toggle('hidden', role !== 'supplier');
+  el('supplier-picker-wrap').classList.toggle('hidden', !(isAdmin && role === 'supplier'));
 
-  // Populate supplier picker
-  const picker = el('preview-supplier-select');
-  picker.innerHTML = state.suppliers
-    .map((s) => `<option value="${esc(s.id)}" ${s.id === state.settings.previewSupplierId ? 'selected' : ''}>${esc(s.id)} · ${esc(s.name)}</option>`)
-    .join('');
+  if (isAdmin && role === 'supplier') {
+    const picker = el('preview-supplier-select');
+    picker.innerHTML = state.suppliers
+      .map((s) => `<option value="${esc(s.id)}" ${s.id === state.settings.previewSupplierId ? 'selected' : ''}>${esc(s.id)} · ${esc(s.name)}</option>`)
+      .join('');
+  }
 
-  // Role banner
+  // Banner
   const banner = el('role-banner');
   if (role === 'supplier') {
     const sup = state.suppliers.find((s) => s.id === state.settings.previewSupplierId);
     banner.classList.remove('hidden');
-    banner.innerHTML = `<span><strong>Supplier View Active (${esc(sup?.name || '')}):</strong> Strictly isolated: buyer selling prices, margins, CAC, RTO, rival bids & pilot cash cap are hidden.</span><button class="btn btn-secondary btn-xs" id="banner-return-buyer">Exit Supplier View</button>`;
+    if (isAdmin) {
+      banner.innerHTML = `<span><strong>Admin Preview as Supplier (${esc(sup?.name || '')}):</strong> Real supplier accounts are strictly isolated by Firestore rules.</span><button class="btn btn-secondary btn-xs" id="banner-return-buyer">Exit Preview</button>`;
+    } else {
+      banner.innerHTML = `<span><strong>Isolated Supplier Account (${esc(sup?.name || authProfile.supplierId)}):</strong> You can only access your assigned RFQs, quotes, compliance docs, and purchase orders.</span>`;
+    }
+  } else if (authProfile?.role === 'buyer_analyst') {
+    banner.classList.remove('hidden');
+    banner.innerHTML = `<span><strong>Buyer Analyst Mode:</strong> You can edit suppliers, SKUs, RFQs, non-awarded quotes, and draft POs. Global FX settings, quote awards, PO approvals, and roles require Buyer Admin.</span>`;
   } else {
     banner.classList.add('hidden');
   }
@@ -117,6 +274,10 @@ function renderChrome() {
       if (item.id === 'rfqs') badge = `<span class="nav-count">${state.rfqs.length}</span>`;
       if (item.id === 'pos') {
         badge = `<span class="nav-count ${portfolio.capBreached ? 'fail' : ''}">${portfolio.capBreached ? '!' : state.pos.filter((p) => p.status !== 'Cancelled').length}</span>`;
+      }
+      if (item.id === 'access' && adminUsers.length > 0) {
+        const pending = adminUsers.filter((u) => u.status === 'pending' || u.role === 'pending').length;
+        badge = pending > 0 ? `<span class="nav-count fail">${pending}</span>` : `<span class="nav-count">${adminUsers.length}</span>`;
       }
       return `
         <button class="nav-item ${currentView === item.id ? 'active' : ''}" data-nav="${esc(item.id)}">
@@ -152,9 +313,11 @@ function renderChrome() {
   });
   el('fx-ticker').classList.toggle('hidden', role === 'supplier');
   el('btn-export-csv').classList.toggle('hidden', role === 'supplier');
+  renderAccountFooter();
 }
 
 function renderView() {
+  if (!authProfile || authProfile.status !== 'active') return;
   renderChrome();
   const root = el('view-root');
   const titleEl = el('page-title');
@@ -162,10 +325,10 @@ function renderView() {
 
   if (state.settings.viewRole === 'supplier') {
     const titles = {
-      'sup-home': ['Supplier Workspace', 'Restricted external portal preview'],
+      'sup-home': ['Supplier Workspace', 'Restricted external supplier portal'],
       'sup-rfqs': ['Assigned RFQs', 'Submit accurate carton dimensions, weights & tier quotes'],
       'sup-pos': ['My Purchase Orders', 'Active orders assigned strictly to your factory'],
-      'sup-docs': ['Compliance Documents', 'Upload readiness required before deposit release'],
+      'sup-docs': ['Compliance Documents', 'Checklist readiness required before deposit release'],
     };
     const [t, s] = titles[currentView] || titles['sup-home'];
     titleEl.textContent = t;
@@ -177,13 +340,8 @@ function renderView() {
   switch (currentView) {
     case 'suppliers':
       titleEl.textContent = 'Suppliers Directory';
-      subEl.textContent = 'Alibaba, IndiaMART, direct and global suppliers - identity, sourcing channel and compliance';
+      subEl.textContent = 'China-first sourcing clusters, factory vs marketplace identity & compliance checklists';
       root.innerHTML = renderSuppliers(state, filters);
-      break;
-    case 'operations':
-      titleEl.textContent = 'Supply Operations';
-      subEl.textContent = 'Suppliers, products, inventory and external system integrations';
-      root.innerHTML = renderOperations(state, new URLSearchParams(location.search).get('ops') || 'overview');
       break;
     case 'catalog':
       titleEl.textContent = 'SKU Catalog & Cost Studio';
@@ -205,6 +363,19 @@ function renderView() {
       subEl.textContent = 'Global FX, spread, customs valuation, stress shocks & immutable event history';
       root.innerHTML = renderSettings(state);
       break;
+    case 'access':
+      if (!canManageUsers(authProfile)) {
+        currentView = 'overview';
+        titleEl.textContent = 'Control Tower';
+        subEl.textContent = 'Precision unit economics, pilot cap enforcement & leakage protection';
+        root.innerHTML = renderOverview(state);
+        toast('Access & Roles requires Buyer Admin permission', 'fail');
+        break;
+      }
+      titleEl.textContent = 'Access & Roles';
+      subEl.textContent = 'Approve pending sign-ins, bind suppliers, and manage RBAC permissions';
+      root.innerHTML = renderAccessControl(adminUsers, state.suppliers, authProfile, usersLoading);
+      break;
     case 'overview':
     default:
       currentView = 'overview';
@@ -216,9 +387,16 @@ function renderView() {
 }
 
 function navigate(viewId) {
+  if (viewId === 'access' && !canManageUsers(authProfile)) {
+    toast('Access & Roles is restricted to Buyer Admin', 'fail');
+    return;
+  }
   currentView = viewId;
   el('sidebar').classList.remove('open');
   renderView();
+  if (viewId === 'access') {
+    refreshUsersDirectory();
+  }
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
@@ -228,9 +406,15 @@ function openQuoteFormDrawer({ quoteId = null, rfqId = null, skuId = null }) {
   const supOptions = state.suppliers
     .map((s) => `<option value="${esc(s.id)}" ${(existing?.supplierId || (isSupplier ? state.settings.previewSupplierId : '')) === s.id ? 'selected' : ''}>${esc(s.name)} (${esc(s.channel)})</option>`)
     .join('');
-  const skuOptions = state.skus
-    .map((s) => `<option value="${esc(s.id)}" ${(existing?.skuId || skuId) === s.id ? 'selected' : ''}>${esc(s.id)} - ${esc(s.title)}</option>`)
-    .join('');
+
+  const skuOptions = isSupplier
+    ? state.rfqs
+        .filter((r) => !rfqId || r.id === rfqId)
+        .map((r) => `<option value="${esc(r.skuId)}" ${(existing?.skuId || skuId) === r.skuId ? 'selected' : ''}>${esc(r.skuId)} - ${esc(r.skuTitle || r.title)}</option>`)
+        .join('') || `<option value="${esc(existing?.skuId || skuId || '')}">${esc(existing?.skuId || skuId || '')}</option>`
+    : state.skus
+        .map((s) => `<option value="${esc(s.id)}" ${(existing?.skuId || skuId) === s.id ? 'selected' : ''}>${esc(s.id)} - ${esc(s.title)}</option>`)
+        .join('');
 
   openDrawer({
     kicker: existing ? `Quote ${existing.id}` : 'New Supplier Quote',
@@ -287,7 +471,7 @@ function openPoDetailDrawer(poId) {
 
   openDrawer({
     kicker: `Purchase Order · ${po.id}`,
-    title: `${sku?.title || po.skuId} (${po.qty} units)`,
+    title: `${sku?.title || po.skuTitle || po.skuId} (${po.qty} units)`,
     html: `
       <div class="stack-md">
         <div class="row">${statusBadge(po.status)} <span class="badge">${esc(po.incoterm)}</span> <span class="badge">ETA ${esc(po.eta || '-')}</span></div>
@@ -309,18 +493,133 @@ function openPoDetailDrawer(poId) {
   });
 }
 
-// Event Delegation
-document.addEventListener('click', (e) => {
-  if (handleOperationsClick(e, state, renderView, (msg) => toast(msg, 'pass'))) return;
-  const opsTab = e.target.closest('[data-ops-tab]');
-  if (opsTab) {
-    const url = new URL(location.href);
-    url.searchParams.set('ops', opsTab.dataset.opsTab);
-    history.replaceState({}, '', url);
-    if (currentView !== 'operations') currentView = 'operations';
-    renderView();
+async function hydrateSessionForUser(fbUser) {
+  fbUserCurrent = fbUser;
+  if (profileUnsub) {
+    profileUnsub();
+    profileUnsub = null;
+  }
+
+  if (!fbUser) {
+    authProfile = null;
+    adminUsers = [];
+    state = fallbackInitialState();
+    closeDrawer();
+    showAuthScreen('signin');
     return;
   }
+
+  showAuthScreen('loading');
+  try {
+    authProfile = await ensureUserProfile(fbUser);
+  } catch (err) {
+    showAuthScreen('signin', formatErrorToast(err, 'Unable to load account profile.'));
+    return;
+  }
+
+  // Subscribe to live profile changes so approvals/revocations apply immediately
+  profileUnsub = subscribeUserProfile(
+    fbUser.uid,
+    async (updatedDoc) => {
+      const prevKey = authProfile ? `${authProfile.role}:${authProfile.status}:${authProfile.supplierId}` : '';
+      authProfile = {
+        ...authProfile,
+        displayName: updatedDoc.displayName || authProfile.displayName,
+        role: updatedDoc.role || 'pending',
+        status: updatedDoc.status || 'pending',
+        supplierId: updatedDoc.supplierId || '',
+      };
+      const nextKey = `${authProfile.role}:${authProfile.status}:${authProfile.supplierId}`;
+      if (prevKey !== nextKey) {
+        await enterWorkspaceForProfile();
+      } else {
+        renderAccountFooter();
+      }
+    },
+    () => {
+      // Non-fatal fallback
+    }
+  );
+
+  await enterWorkspaceForProfile();
+}
+
+async function enterWorkspaceForProfile() {
+  if (!authProfile) {
+    showAuthScreen('signin');
+    return;
+  }
+
+  if (authProfile.status !== 'active' || authProfile.role === 'pending') {
+    state = fallbackInitialState();
+    closeDrawer();
+    showAuthScreen('pending');
+    return;
+  }
+
+  if (authProfile.role === 'supplier' && !authProfile.supplierId) {
+    state = fallbackInitialState();
+    closeAuthAndShowPendingMessage('Your supplier account is awaiting a Supplier ID assignment from a Buyer Admin.');
+    return;
+  }
+
+  try {
+    const loaded = await loadWorkspaceState(authProfile, isActiveAdmin(authProfile) ? adminPreviewRole : null);
+    if (!loaded) {
+      showAuthScreen('pending');
+      return;
+    }
+    state = loaded;
+    adminPreviewRole = isActiveAdmin(authProfile) ? 'buyer' : isSupplierRole(authProfile) ? 'supplier' : 'buyer';
+    currentView = isSupplierRole(authProfile) ? 'sup-home' : 'overview';
+    showAppShell();
+    renderView();
+    if (canManageUsers(authProfile)) {
+      refreshUsersDirectory();
+    }
+  } catch (err) {
+    showAuthScreen('signin', formatErrorToast(err, 'Failed to load workspace data.'));
+  }
+}
+
+function closeAuthAndShowPendingMessage(msg) {
+  showAuthScreen('pending');
+  el('auth-pending-desc').textContent = msg;
+}
+
+// Event Delegation
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('#btn-google-signin')) {
+    const btn = e.target.closest('#btn-google-signin');
+    btn.disabled = true;
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      showAuthScreen('signin', formatErrorToast(err, 'Google sign-in was cancelled or blocked.'));
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
+
+  if (e.target.closest('#btn-signout') || e.target.closest('#btn-auth-signout-pending')) {
+    try {
+      await signOutUser();
+      toast('Signed out cleanly');
+    } catch (err) {
+      toast(formatErrorToast(err, 'Sign out failed'), 'fail');
+    }
+    return;
+  }
+
+  if (e.target.closest('#btn-auth-refresh')) {
+    if (fbUserCurrent) {
+      await hydrateSessionForUser(fbUserCurrent);
+      toast('Checked access status');
+    }
+    return;
+  }
+
   const navBtn = e.target.closest('[data-nav]');
   if (navBtn) {
     navigate(navBtn.dataset.nav);
@@ -330,7 +629,9 @@ document.addEventListener('click', (e) => {
   const precBtn = e.target.closest('.prec-btn');
   if (precBtn) {
     state.settings.precision = Number(precBtn.dataset.prec);
-    saveState(state);
+    if (canEditSettings(authProfile)) {
+      saveSettingsDoc(state.settings).catch((err) => toast(formatErrorToast(err), 'fail'));
+    }
     renderView();
     if (activeDrawer?.type === 'sku') {
       el('drawer-body').innerHTML = renderSkuDrawer(state, activeDrawer.skuId, activeDrawer.quoteId);
@@ -340,20 +641,24 @@ document.addEventListener('click', (e) => {
 
   const roleBtn = e.target.closest('[data-role]');
   if (roleBtn) {
-    state.settings.viewRole = roleBtn.dataset.role;
+    if (!isActiveAdmin(authProfile)) {
+      toast('Only Buyer Admin can switch preview mode', 'fail');
+      return;
+    }
+    adminPreviewRole = roleBtn.dataset.role;
     closeDrawer();
-    currentView = state.settings.viewRole === 'supplier' ? 'sup-home' : 'overview';
-    saveState(state);
+    currentView = adminPreviewRole === 'supplier' ? 'sup-home' : 'overview';
     renderView();
-    toast(state.settings.viewRole === 'supplier' ? 'Switched to isolated Supplier View preview' : 'Returned to Buyer Admin view');
+    toast(adminPreviewRole === 'supplier' ? 'Previewing isolated Supplier View' : 'Returned to Buyer Admin view');
     return;
   }
 
   if (e.target.id === 'banner-return-buyer') {
-    state.settings.viewRole = 'buyer';
-    currentView = 'overview';
-    saveState(state);
-    renderView();
+    if (isActiveAdmin(authProfile)) {
+      adminPreviewRole = 'buyer';
+      currentView = 'overview';
+      renderView();
+    }
     return;
   }
 
@@ -382,16 +687,27 @@ document.addEventListener('click', (e) => {
   }
 
   if (e.target.id === 'btn-export-json') {
-    downloadTextFile(`m2commerce-supplyos-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(state, null, 2), 'application/json');
+    const safeClone = { ...state };
+    delete safeClone.authProfile;
+    downloadTextFile(`m2commerce-supplyos-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(safeClone, null, 2), 'application/json');
     toast('Downloaded JSON backup', 'pass');
     return;
   }
 
   if (e.target.id === 'btn-reset-demo') {
-    state = clearState();
-    closeDrawer();
-    renderView();
-    toast('Reset to M2Commerce baseline reference state');
+    if (!canEditSettings(authProfile)) {
+      toast('Only Buyer Admin can reset baseline seed data', 'fail');
+      return;
+    }
+    try {
+      await seedBaselineData(authProfile, { force: true });
+      state = await loadWorkspaceState(authProfile, adminPreviewRole);
+      closeDrawer();
+      renderView();
+      toast('Reset Firestore workspace to baseline seed', 'pass');
+    } catch (err) {
+      toast(formatErrorToast(err, 'Failed to reset baseline'), 'fail');
+    }
     return;
   }
 
@@ -409,7 +725,27 @@ document.addEventListener('click', (e) => {
   const action = act.dataset.action;
 
   if (action === 'nav') navigate(act.dataset.id);
-  else if (action === 'open-sku') {
+  else if (action === 'refresh-users') {
+    await refreshUsersDirectory();
+  } else if (action === 'save-user-role') {
+    const uid = act.dataset.uid;
+    const row = document.querySelector(`tr[data-user-row="${CSS.escape(uid)}"]`);
+    if (!row) return;
+    const role = row.querySelector('.rbac-role-select')?.value;
+    const status = row.querySelector('.rbac-status-select')?.value;
+    const supplierId = row.querySelector('.rbac-supplier-select')?.value || '';
+    act.disabled = true;
+    try {
+      await updateUserRole(uid, { role, status, supplierId });
+      await logAndRenderAudit(`Updated role -> ${role} (${status})`, uid, supplierId || 'Global');
+      await refreshUsersDirectory();
+      toast('User access updated', 'pass');
+    } catch (err) {
+      toast(formatErrorToast(err, 'Failed to update user role'), 'fail');
+    } finally {
+      act.disabled = false;
+    }
+  } else if (action === 'open-sku') {
     const sku = state.skus.find((s) => s.id === act.dataset.id);
     if (!sku) return;
     openDrawer({
@@ -436,7 +772,7 @@ document.addEventListener('click', (e) => {
   } else if (action === 'open-schema') {
     openDrawer({
       kicker: 'Backend Blueprint',
-      title: 'Ready-to-Wire Firestore Schema',
+      title: 'Live Firestore Schema & RBAC',
       html: renderSchemaDrawer(),
     });
   } else if (action === 'open-po') {
@@ -446,47 +782,65 @@ document.addEventListener('click', (e) => {
   } else if (action === 'edit-quote') {
     openQuoteFormDrawer({ quoteId: act.dataset.id });
   } else if (action === 'award-quote') {
+    if (!canAwardQuote(authProfile)) {
+      toast('Only Buyer Admin can award quotes', 'fail');
+      return;
+    }
     const q = state.quotes.find((x) => x.id === act.dataset.id);
     if (!q) return;
     const sku = state.skus.find((s) => s.id === q.skuId);
     const qty = Number(act.dataset.qty || q.proposedQty || q.moq || 10);
-    // Check MOQ
     if (q.moq && qty < q.moq) {
       toast(`Blocked: Target qty ${qty} is below supplier MOQ ${q.moq}`, 'fail');
       return;
     }
-    state.quotes.forEach((x) => {
-      if (x.rfqId === q.rfqId && x.status === 'Awarded') x.status = 'Comparing';
-    });
-    q.status = 'Awarded';
-    if (sku) {
-      sku.defaultQuoteId = q.id;
-      sku.proposedQty = qty;
+    try {
+      const updates = [];
+      for (const x of state.quotes) {
+        if (x.rfqId === q.rfqId && x.status === 'Awarded' && x.id !== q.id) {
+          x.status = 'Comparing';
+          updates.push(saveQuoteDoc(x));
+        }
+      }
+      q.status = 'Awarded';
+      updates.push(saveQuoteDoc(q));
+      if (sku) {
+        sku.defaultQuoteId = q.id;
+        sku.proposedQty = qty;
+        updates.push(saveSkuDoc(sku));
+      }
+      const existingPo = state.pos.find((p) => p.skuId === q.skuId && p.status !== 'Cancelled');
+      if (existingPo) {
+        existingPo.quoteId = q.id;
+        existingPo.supplierId = q.supplierId;
+        existingPo.qty = qty;
+        existingPo.skuTitle = sku?.title || existingPo.skuTitle || q.skuId;
+        updates.push(savePoDoc(existingPo, sku?.title || ''));
+      } else {
+        const newPo = {
+          id: generateId('PO-2026', state.pos),
+          rfqId: q.rfqId,
+          skuId: q.skuId,
+          skuTitle: sku?.title || q.skuId,
+          supplierId: q.supplierId,
+          quoteId: q.id,
+          qty,
+          status: 'Draft',
+          eta: '2027-02-15',
+          incoterm: q.incoterm,
+          milestones: [],
+          notes: `Draft created from awarded quote ${q.id}.`,
+        };
+        state.pos.push(newPo);
+        updates.push(savePoDoc(newPo, sku?.title || ''));
+      }
+      await Promise.all(updates);
+      await logAndRenderAudit(`Awarded quote ${q.id}`, q.skuId, `${qty} units · ${q.incoterm}`);
+      renderView();
+      toast(`Awarded ${q.id} & synced Draft PO`, 'pass');
+    } catch (err) {
+      toast(formatErrorToast(err, 'Award failed'), 'fail');
     }
-    // Update existing PO or create draft PO
-    const existingPo = state.pos.find((p) => p.skuId === q.skuId && p.status !== 'Cancelled');
-    if (existingPo) {
-      existingPo.quoteId = q.id;
-      existingPo.supplierId = q.supplierId;
-      existingPo.qty = qty;
-    } else {
-      state.pos.push({
-        id: generateId('PO-2026', state.pos),
-        rfqId: q.rfqId,
-        skuId: q.skuId,
-        supplierId: q.supplierId,
-        quoteId: q.id,
-        qty,
-        status: 'Draft',
-        eta: '2027-02-15',
-        incoterm: q.incoterm,
-        milestones: [],
-        notes: `Draft created from awarded quote ${q.id}.`,
-      });
-    }
-    commit(`Awarded quote ${q.id}`, q.skuId, `${qty} units · ${q.incoterm}`);
-    renderView();
-    toast(`Awarded ${q.id} & synced Draft PO`, 'pass');
   } else if (action === 'new-supplier') {
     openDrawer({
       kicker: 'Onboarding',
@@ -536,6 +890,12 @@ document.addEventListener('click', (e) => {
             <div class="field"><label>Target Incoterm</label><input name="targetIncoterms" class="input" value="FOB Shenzhen" /></div>
             <div class="field"><label>Deadline</label><input name="deadline" type="date" class="input" value="2027-01-10" /></div>
           </div>
+          <div class="field">
+            <label>Invited Suppliers (Only invited suppliers can view this RFQ)</label>
+            <div class="checkbox-grid">
+              ${state.suppliers.map((s) => `<label class="check-item" style="padding:6px 8px;font-size:11.5px;"><span>${esc(s.id)} · ${esc(s.name)}</span><input type="checkbox" name="invitedSupplierIds" value="${esc(s.id)}" /></label>`).join('')}
+            </div>
+          </div>
           <div class="field"><label>Technical & Packaging Requirements</label><textarea name="requirements" rows="3" placeholder="HS code, outer carton L×W×H, neutral kraft box, 30/70 payment split..."></textarea></div>
           <button type="submit" class="btn btn-primary btn-sm">Publish RFQ Draft</button>
         </form>
@@ -573,10 +933,21 @@ document.addEventListener('input', (e) => {
   }
 });
 
-document.addEventListener('change', (e) => {
+document.addEventListener('change', async (e) => {
+  if (e.target.classList.contains('rbac-role-select')) {
+    const uid = e.target.dataset.uid;
+    const row = document.querySelector(`tr[data-user-row="${CSS.escape(uid)}"]`);
+    const supSel = row?.querySelector('.rbac-supplier-select');
+    if (supSel) {
+      supSel.disabled = e.target.value !== 'supplier';
+      if (e.target.value !== 'supplier') supSel.value = '';
+    }
+    return;
+  }
+
   if (e.target.id === 'preview-supplier-select') {
+    if (!isActiveAdmin(authProfile)) return;
     state.settings.previewSupplierId = e.target.value;
-    saveState(state);
     renderView();
     return;
   }
@@ -601,28 +972,49 @@ document.addEventListener('change', (e) => {
     if (sup) {
       sup.docs = sup.docs || {};
       sup.docs[e.target.dataset.docKey] = e.target.checked;
-      commit(`Updated compliance doc ${e.target.dataset.docKey}`, sup.id, e.target.checked ? 'Checked' : 'Unchecked');
-      renderView();
-      toast('Compliance checklist updated', 'pass');
+      try {
+        await updateSupplierDocsChecklist(sup.id, sup.docs);
+        await logAndRenderAudit(`Updated compliance doc ${e.target.dataset.docKey}`, sup.id, e.target.checked ? 'Checked' : 'Unchecked');
+        renderView();
+        toast('Compliance checklist saved', 'pass');
+      } catch (err) {
+        sup.docs[e.target.dataset.docKey] = !e.target.checked;
+        renderView();
+        toast(formatErrorToast(err, 'Permission denied'), 'fail');
+      }
     }
     return;
   }
   if (e.target.classList.contains('po-qty-input')) {
     const po = state.pos.find((p) => p.id === e.target.dataset.poId);
     if (po) {
+      const prevQty = po.qty;
       const nextQty = Math.max(1, Number(e.target.value) || 1);
       po.qty = nextQty;
       const portfolio = evaluatePilotPortfolio(state.pos, state.skus, state.quotes, state.settings);
-      commit(`Updated PO qty`, po.id, `${nextQty} units (total ${portfolio.totalUnits}/${portfolio.maxUnits})`);
-      renderView();
-      if (portfolio.capBreached) toast('Pilot cap breached! Reduce qty before approval.', 'fail');
+      try {
+        await savePoDoc(po);
+        await logAndRenderAudit('Updated PO qty', po.id, `${nextQty} units (total ${portfolio.totalUnits}/${portfolio.maxUnits})`);
+        renderView();
+        if (portfolio.capBreached) toast('Pilot cap breached! Reduce qty before approval.', 'fail');
+      } catch (err) {
+        po.qty = prevQty;
+        renderView();
+        toast(formatErrorToast(err, 'Failed to update PO qty'), 'fail');
+      }
     }
     return;
   }
   if (e.target.classList.contains('po-status-select')) {
     const po = state.pos.find((p) => p.id === e.target.dataset.poId);
     if (po) {
+      const prevStatus = po.status;
       const nextStatus = e.target.value;
+      if (!['Draft', 'Compliance Gate'].includes(nextStatus) && !canPromotePo(authProfile)) {
+        toast('Only Buyer Admin can approve or lock POs past Compliance Gate.', 'fail');
+        renderView();
+        return;
+      }
       const portfolio = evaluatePilotPortfolio(state.pos, state.skus, state.quotes, state.settings);
       if (['Quote Locked', 'Deposit Paid (30%)', 'In Production'].includes(nextStatus) && portfolio.capBreached) {
         toast('Cannot approve PO while aggregate pilot cap is breached!', 'fail');
@@ -630,32 +1022,22 @@ document.addEventListener('change', (e) => {
         return;
       }
       po.status = nextStatus;
-      commit(`PO status → ${nextStatus}`, po.id, '');
-      renderView();
-      toast(`${po.id} moved to ${nextStatus}`, 'pass');
-    }
-    return;
-  }
-  if (e.target.id === 'input-import-json') {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    file.text().then((txt) => {
       try {
-        const parsed = JSON.parse(txt);
-        if (!parsed.settings || !Array.isArray(parsed.skus)) throw new Error('Invalid schema');
-        state = parsed;
-        saveState(state);
+        await savePoDoc(po);
+        await logAndRenderAudit(`PO status -> ${nextStatus}`, po.id, '');
         renderView();
-        toast('Imported backup JSON successfully', 'pass');
-      } catch {
-        toast('Invalid backup JSON file', 'fail');
+        toast(`${po.id} moved to ${nextStatus}`, 'pass');
+      } catch (err) {
+        po.status = prevStatus;
+        renderView();
+        toast(formatErrorToast(err, 'Failed to update PO stage'), 'fail');
       }
-    });
+    }
   }
 });
 
 // Form Submissions
-document.addEventListener('submit', (e) => {
+document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
 
@@ -693,17 +1075,24 @@ document.addEventListener('submit', (e) => {
       if (quote.priceTiers && quote.priceTiers.length === 0 && quote.unitPrice) {
         quote.priceTiers = [{ minQty: quote.moq || 1, unitPrice: quote.unitPrice }];
       } else if (quote.priceTiers?.length > 0 && quote.unitPrice) {
-        // Override active tier calculation cleanly by syncing top matching tier or clearing stale tiers
         const matched = quote.priceTiers.find((t) => sku.proposedQty >= t.minQty);
         if (matched) matched.unitPrice = quote.unitPrice;
       }
     }
 
-    const econ = calculateUnitEconomics({ sku, quote, settings: state.settings, qtyOverride: sku.proposedQty });
-    commit('Updated SKU economics', sku.id, `Contrib ${formatInr(econ.contributionUnit, state.settings.precision)}/u`);
-    el('drawer-body').innerHTML = renderSkuDrawer(state, sku.id, quote?.id);
-    renderView();
-    toast('Recalculated to 10⁻⁶ precision', 'pass');
+    try {
+      await saveSkuDoc(sku);
+      if (quote && (quote.status !== 'Awarded' || isActiveAdmin(authProfile))) {
+        await saveQuoteDoc(quote);
+      }
+      const econ = calculateUnitEconomics({ sku, quote, settings: state.settings, qtyOverride: sku.proposedQty });
+      await logAndRenderAudit('Updated SKU economics', sku.id, `Contrib ${formatInr(econ.contributionUnit, state.settings.precision)}/u`);
+      el('drawer-body').innerHTML = renderSkuDrawer(state, sku.id, quote?.id);
+      renderView();
+      toast('Saved & recalculated to 10^-6 precision', 'pass');
+    } catch (err) {
+      toast(formatErrorToast(err, 'Failed to save SKU economics'), 'fail');
+    }
     return;
   }
 
@@ -726,16 +1115,21 @@ document.addEventListener('submit', (e) => {
       labelingSpec: fd.has('doc.labelingSpec'),
       bisQcoChecked: fd.has('doc.bisQcoChecked'),
     };
-    commit('Updated supplier verification', sup.id, `${sup.entityType} · ${sup.verificationStatus}`);
-    closeDrawer();
-    renderView();
-    toast('Supplier record saved', 'pass');
+    try {
+      await saveSupplierDoc(sup);
+      await logAndRenderAudit('Updated supplier verification', sup.id, `${sup.entityType} · ${sup.verificationStatus}`);
+      closeDrawer();
+      renderView();
+      toast('Supplier record saved', 'pass');
+    } catch (err) {
+      toast(formatErrorToast(err, 'Failed to save supplier'), 'fail');
+    }
     return;
   }
 
   if (e.target.id === 'new-supplier-form') {
     const newId = generateId('SUP-CN', state.suppliers);
-    state.suppliers.push({
+    const newSup = {
       id: newId,
       name: String(fd.get('name')).trim(),
       country: 'CN',
@@ -755,18 +1149,24 @@ document.addEventListener('submit', (e) => {
       categories: String(fd.get('categories') || 'General').split(',').map((s) => s.trim()).filter(Boolean),
       scorecard: { reliability: 50, pricing: 50, moqFlex: 50, communication: 50, compliance: 30 },
       docs: { businessLicense: false, exportLicense: false, materialCert: false, ipClearance: false, labelingSpec: false, bisQcoChecked: false },
-      notes: 'Added via prototype onboarding form.',
-    });
-    commit('Added CN supplier', newId, String(fd.get('name')));
-    closeDrawer();
-    renderView();
-    toast(`Created ${newId}`, 'pass');
+      notes: 'Added via SupplyOS onboarding form.',
+    };
+    try {
+      await saveSupplierDoc(newSup);
+      state.suppliers.push(newSup);
+      await logAndRenderAudit('Added CN supplier', newId, newSup.name);
+      closeDrawer();
+      renderView();
+      toast(`Created ${newId}`, 'pass');
+    } catch (err) {
+      toast(formatErrorToast(err, 'Failed to create supplier'), 'fail');
+    }
     return;
   }
 
   if (e.target.id === 'new-sku-form') {
     const newId = generateId('IR', state.skus);
-    state.skus.push({
+    const newSku = {
       id: newId,
       title: String(fd.get('title')).trim(),
       category: String(fd.get('category')).trim(),
@@ -796,36 +1196,54 @@ document.addEventListener('submit', (e) => {
       evidenceTier: 'Manual Entry (Incomplete)',
       defaultQuoteId: null,
       proposedQty: Number(fd.get('proposedQty')) || 20,
-    });
-    commit('Added candidate SKU', newId, String(fd.get('title')));
-    closeDrawer();
-    renderView();
-    toast(`Created ${newId} (missing fields kept null)`, 'pass');
+    };
+    try {
+      await saveSkuDoc(newSku);
+      state.skus.push(newSku);
+      await logAndRenderAudit('Added candidate SKU', newId, newSku.title);
+      closeDrawer();
+      renderView();
+      toast(`Created ${newId} (missing fields kept null)`, 'pass');
+    } catch (err) {
+      toast(formatErrorToast(err, 'Failed to create SKU'), 'fail');
+    }
     return;
   }
 
   if (e.target.id === 'new-rfq-form') {
+    const skuId = String(fd.get('skuId'));
+    const sku = state.skus.find((s) => s.id === skuId);
+    const invitedSupplierIds = fd.getAll('invitedSupplierIds').map(String).filter(Boolean);
     const newId = generateId('RFQ-2026', state.rfqs);
-    state.rfqs.unshift({
+    const newRfq = {
       id: newId,
-      skuId: String(fd.get('skuId')),
+      skuId,
+      skuTitle: sku?.title || skuId,
       title: String(fd.get('title')).trim(),
       targetQty: Number(fd.get('targetQty')) || 20,
       targetIncoterms: String(fd.get('targetIncoterms')).trim(),
       deadline: String(fd.get('deadline')),
       status: 'Open Draft',
       requirements: String(fd.get('requirements')).trim(),
-    });
-    commit('Created RFQ', newId, `${fd.get('targetQty')} units`);
-    closeDrawer();
-    renderView();
-    toast(`Created ${newId}`, 'pass');
+      invitedSupplierIds,
+    };
+    try {
+      await saveRfqDoc(newRfq, sku?.title || '');
+      state.rfqs.unshift(newRfq);
+      await logAndRenderAudit('Created RFQ', newId, `${newRfq.targetQty} units`);
+      closeDrawer();
+      renderView();
+      toast(`Created ${newId}`, 'pass');
+    } catch (err) {
+      toast(formatErrorToast(err, 'Failed to create RFQ'), 'fail');
+    }
     return;
   }
 
   if (e.target.id === 'quote-form') {
     const qId = e.target.dataset.quoteId;
-    const isSupplier = state.settings.viewRole === 'supplier';
+    const isSupplierView = state.settings.viewRole === 'supplier';
+    const isRealSupplier = isSupplierRole(authProfile);
     if (qId) {
       const q = state.quotes.find((x) => x.id === qId);
       if (q) {
@@ -840,21 +1258,28 @@ document.addEventListener('submit', (e) => {
         q.widthCm = Number(fd.get('widthCm')) || 0;
         q.heightCm = Number(fd.get('heightCm')) || 0;
         q.leadTimeDays = Number(fd.get('leadTimeDays')) || 0;
-        if (!isSupplier) {
+        if (!isSupplierView) {
           q.freightRatePerKgInr = String(fd.get('freightRatePerKgInr')).trim();
           q.exwPickupInr = String(fd.get('exwPickupInr')).trim();
           q.chaFeeInr = String(fd.get('chaFeeInr')).trim();
         }
-        commit('Revised quote', q.id, `${q.currency} ${q.unitPrice} · ${q.incoterm}`);
+        try {
+          await saveQuoteDoc(q, { isSupplierEdit: isRealSupplier });
+          await logAndRenderAudit('Revised quote', q.id, `${q.currency} ${q.unitPrice} · ${q.incoterm}`);
+        } catch (err) {
+          toast(formatErrorToast(err, 'Failed to save quote revision'), 'fail');
+          return;
+        }
       }
     } else {
-      const newId = generateId('QT', state.quotes);
+      const newId = `QT-${Date.now().toString().slice(-5)}`;
       const skuId = String(fd.get('skuId'));
-      const supId = isSupplier ? state.settings.previewSupplierId : String(fd.get('supplierId'));
+      const supId = isSupplierView ? state.settings.previewSupplierId : String(fd.get('supplierId'));
       const uPrice = String(fd.get('unitPrice')).trim();
-      state.quotes.push({
+      const rfqId = e.target.dataset.rfqId || '';
+      const newQuote = {
         id: newId,
-        rfqId: e.target.dataset.rfqId || '',
+        rfqId,
         skuId,
         supplierId: supId,
         label: String(fd.get('label')).trim(),
@@ -869,17 +1294,31 @@ document.addEventListener('submit', (e) => {
         lengthCm: Number(fd.get('lengthCm')) || 12,
         widthCm: Number(fd.get('widthCm')) || 12,
         heightCm: Number(fd.get('heightCm')) || 15,
-        freightRatePerKgInr: isSupplier ? state.settings.logistics.airCargoRatePerKgInr : String(fd.get('freightRatePerKgInr')).trim(),
+        freightRatePerKgInr: isSupplierView ? state.settings.logistics.airCargoRatePerKgInr : String(fd.get('freightRatePerKgInr')).trim(),
         freightUnitInrOverride: null,
         inspectionFeeInr: '1200.000',
         wireFeeInr: state.settings.fx.wireFeeInr,
-        exwPickupInr: isSupplier ? '0' : String(fd.get('exwPickupInr')).trim(),
-        chaFeeInr: isSupplier ? state.settings.logistics.defaultChaFeeInr : String(fd.get('chaFeeInr')).trim(),
+        exwPickupInr: isSupplierView ? '0' : String(fd.get('exwPickupInr')).trim(),
+        chaFeeInr: isSupplierView ? state.settings.logistics.defaultChaFeeInr : String(fd.get('chaFeeInr')).trim(),
         leadTimeDays: Number(fd.get('leadTimeDays')) || 15,
         status: 'Comparing',
-        sourceTag: isSupplier ? 'Supplier Portal Submission' : 'Buyer Entry',
-      });
-      commit('Logged new quote', newId, `${fd.get('currency')} ${uPrice}`);
+        sourceTag: isSupplierView ? 'Supplier Portal Submission' : 'Buyer Entry',
+      };
+      try {
+        await saveQuoteDoc(newQuote, { isSupplierEdit: false });
+        state.quotes.push(newQuote);
+        if (!isRealSupplier && rfqId) {
+          const rfq = state.rfqs.find((r) => r.id === rfqId);
+          if (rfq) {
+            rfq.invitedSupplierIds = [...new Set([...(rfq.invitedSupplierIds || []), supId])];
+            await saveRfqDoc(rfq, rfq.skuTitle || '');
+          }
+        }
+        await logAndRenderAudit('Logged new quote', newId, `${newQuote.currency} ${uPrice}`);
+      } catch (err) {
+        toast(formatErrorToast(err, 'Failed to create quote'), 'fail');
+        return;
+      }
     }
     closeDrawer();
     renderView();
@@ -890,11 +1329,13 @@ document.addEventListener('submit', (e) => {
   if (e.target.id === 'new-po-form') {
     const quote = state.quotes.find((q) => q.id === String(fd.get('quoteId')));
     if (!quote) return;
+    const sku = state.skus.find((s) => s.id === quote.skuId);
     const qty = Math.max(1, Number(fd.get('qty')) || 1);
     const newPo = {
       id: generateId('PO-2026', state.pos),
       rfqId: quote.rfqId,
       skuId: quote.skuId,
+      skuTitle: sku?.title || quote.skuId,
       supplierId: quote.supplierId,
       quoteId: quote.id,
       qty,
@@ -904,16 +1345,25 @@ document.addEventListener('submit', (e) => {
       milestones: [],
       notes: 'Draft PO: verify compliance docs & cap guard before deposit.',
     };
-    state.pos.push(newPo);
-    const portfolio = evaluatePilotPortfolio(state.pos, state.skus, state.quotes, state.settings);
-    commit('Drafted PO', newPo.id, `${qty} units`);
-    closeDrawer();
-    renderView();
-    toast(portfolio.capBreached ? 'Draft added. WARNING: pilot cap breached!' : `Created ${newPo.id}`, portfolio.capBreached ? 'fail' : 'pass');
+    try {
+      await savePoDoc(newPo, sku?.title || '');
+      state.pos.push(newPo);
+      const portfolio = evaluatePilotPortfolio(state.pos, state.skus, state.quotes, state.settings);
+      await logAndRenderAudit('Drafted PO', newPo.id, `${qty} units`);
+      closeDrawer();
+      renderView();
+      toast(portfolio.capBreached ? 'Draft added. WARNING: pilot cap breached!' : `Created ${newPo.id}`, portfolio.capBreached ? 'fail' : 'pass');
+    } catch (err) {
+      toast(formatErrorToast(err, 'Failed to create PO'), 'fail');
+    }
     return;
   }
 
   if (e.target.id === 'settings-form') {
+    if (!canEditSettings(authProfile)) {
+      toast('Only Buyer Admin can edit global assumptions', 'fail');
+      return;
+    }
     state.settings.fx.usdInr = String(fd.get('fx.usdInr')).trim();
     state.settings.fx.cnyInr = String(fd.get('fx.cnyInr')).trim();
     state.settings.fx.bankSpreadPct = String(fd.get('fx.bankSpreadPct')).trim();
@@ -931,9 +1381,14 @@ document.addEventListener('submit', (e) => {
       cacPct: Number(fd.get('stressShocks.cacPct')) || 0,
       rtoPp: Number(fd.get('stressShocks.rtoPp')) || 0,
     };
-    commit('Updated global FX/cost assumptions', 'Settings', `USD ${state.settings.fx.usdInr} · Spread ${state.settings.fx.bankSpreadPct}%`);
-    renderView();
-    toast('Global assumptions applied: all SKUs recalculated', 'pass');
+    try {
+      await saveSettingsDoc(state.settings);
+      await logAndRenderAudit('Updated global FX/cost assumptions', 'Settings', `USD ${state.settings.fx.usdInr} · Spread ${state.settings.fx.bankSpreadPct}%`);
+      renderView();
+      toast('Global assumptions applied: all SKUs recalculated', 'pass');
+    } catch (err) {
+      toast(formatErrorToast(err, 'Failed to save settings'), 'fail');
+    }
   }
 });
 
@@ -943,5 +1398,14 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Boot
-renderView();
+// Boot Firebase Auth & RBAC Gate
+showAuthScreen('loading');
+initFirebase()
+  .then(() => {
+    watchAuthState((fbUser) => {
+      hydrateSessionForUser(fbUser);
+    });
+  })
+  .catch((err) => {
+    showAuthScreen('signin', formatErrorToast(err, 'Could not initialize Firebase authentication.'));
+  });

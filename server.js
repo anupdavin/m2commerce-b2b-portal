@@ -19,6 +19,10 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/firebase-applet-config.json', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'firebase-applet-config.json'));
+});
+
 app.get('/', (_req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });

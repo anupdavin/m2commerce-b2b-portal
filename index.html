@@ -3,17 +3,76 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>M2Commerce SupplyOS: B2B Supplier Management &amp; Landed-Cost Ledger</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f3d5e'/%3E%3Ctext x='16' y='21' font-family='Arial,sans-serif' font-size='14' font-weight='700' text-anchor='middle' fill='%23ffffff'%3EM2%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="M2Commerce B2B operations prototype for Alibaba, IndiaMART and direct suppliers, products, inventory and API integration." />
+  <title>M2Commerce SupplyOS: B2B Supplier Management & Landed-Cost Ledger</title>
+  <meta name="description" content="Precision B2B supplier management, RFQ comparison, and exact landed-cost portal for M2Commerce China-first procurement." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./css/styles.css" />
-  <link rel="stylesheet" href="./css/operations.css" />
 </head>
 <body>
-  <div id="app-shell" class="app-shell">
+  <!-- Auth Gate (Sign-In / Loading / Pending Approval) -->
+  <div id="auth-gate" class="auth-gate">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-mark" aria-hidden="true">M2</div>
+        <div>
+          <div class="brand-name">M2Commerce SupplyOS</div>
+          <div class="brand-sub">B2B Supplier Management &amp; Landed-Cost Ledger</div>
+        </div>
+      </div>
+
+      <div id="auth-loading" class="auth-section">
+        <div class="auth-title">Verifying session</div>
+        <p class="auth-desc">Connecting to authentication and role policy...</p>
+      </div>
+
+      <div id="auth-signin" class="auth-section hidden">
+        <h1 class="auth-title">Sign in to SupplyOS</h1>
+        <p class="auth-desc">Access is governed by server-enforced role-based access control. New accounts remain pending until approved by a Buyer Admin.</p>
+        <div id="auth-error" class="auth-error hidden" role="alert"></div>
+        <button id="btn-google-signin" class="btn btn-primary auth-google-btn" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#fff" d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"/>
+          </svg>
+          <span>Continue with Google</span>
+        </button>
+        <div class="auth-roles-list">
+          <div class="auth-role-row">
+            <strong>Buyer Admin</strong>
+            <span>Full ledger, FX policy, PO approvals, and user role management</span>
+          </div>
+          <div class="auth-role-row">
+            <strong>Buyer Analyst</strong>
+            <span>Supplier, SKU, RFQ, quote, and draft PO operations</span>
+          </div>
+          <div class="auth-role-row">
+            <strong>Supplier</strong>
+            <span>Isolated view of assigned RFQs, own quotes, docs, and POs only</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="auth-pending" class="auth-section hidden">
+        <div class="row-between" style="margin-bottom:8px;">
+          <h1 id="auth-pending-title" class="auth-title" style="margin:0;">Access Pending Approval</h1>
+          <span id="auth-pending-badge" class="badge warn">Pending</span>
+        </div>
+        <p id="auth-pending-desc" class="auth-desc">Your account is signed in, but a Buyer Admin must assign your role before you can access workspace records.</p>
+        <div class="auth-identity-box">
+          <div class="micro-label">Signed-In Account</div>
+          <div id="auth-pending-name" style="font-weight:600;margin-top:4px;"></div>
+          <div id="auth-pending-email" class="muted mono" style="font-size:12px;"></div>
+        </div>
+        <div class="row" style="margin-top:14px;">
+          <button id="btn-auth-refresh" class="btn btn-secondary btn-sm" type="button">Check Access Status</button>
+          <button id="btn-auth-signout-pending" class="btn btn-ghost btn-sm" type="button">Sign Out</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="app-shell" class="app-shell hidden">
     <!-- Left Navigation Rail -->
     <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
       <div class="brand-lockup">
@@ -25,7 +84,7 @@
         <button id="mobile-nav-close" class="icon-btn mobile-only" aria-label="Close navigation">&times;</button>
       </div>
 
-      <div class="role-switch" role="group" aria-label="Portal perspective">
+      <div id="role-switch-wrap" class="role-switch hidden" role="group" aria-label="Admin portal preview">
         <button id="role-buyer-btn" class="role-pill active" data-role="buyer">Buyer Admin</button>
         <button id="role-supplier-btn" class="role-pill" data-role="supplier">Supplier View</button>
       </div>
@@ -54,9 +113,16 @@
           </div>
           <div class="meter"><div id="sidebar-cap-cash-bar" class="meter-fill"></div></div>
         </div>
-        <div class="proto-tag">
-          <span class="proto-indicator"></span>
-          <span>UI Prototype · API Starter Available</span>
+        <div class="account-card" id="user-account-card">
+          <div class="account-avatar" id="account-avatar" aria-hidden="true">?</div>
+          <div class="account-meta">
+            <div class="account-name" id="account-name">Signed Out</div>
+            <div class="account-email mono" id="account-email"></div>
+            <div class="account-role-row">
+              <span class="badge accent" id="account-role-badge">Pending</span>
+              <button id="btn-signout" class="link-btn" type="button">Sign out</button>
+            </div>
+          </div>
         </div>
       </div>
     </aside>
