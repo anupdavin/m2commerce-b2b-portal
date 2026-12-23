@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>M2Commerce SupplyOS — B2B Supplier Management & Landed-Cost Ledger</title>
+  <meta name="description" content="Precision B2B supplier management, RFQ comparison, and exact landed-cost portal for M2Commerce China-first procurement." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <!-- Left Navigation Rail -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">M2</div>
+        <div class="brand-text">
+          <div class="brand-name">M2Commerce</div>
+          <div class="brand-sub">SupplyOS · B2B Ledger</div>
+        </div>
+        <button id="mobile-nav-close" class="icon-btn mobile-only" aria-label="Close navigation">&times;</button>
+      </div>
+
+      <div class="role-switch" role="group" aria-label="Portal perspective">
+        <button id="role-buyer-btn" class="role-pill active" data-role="buyer">Buyer Admin</button>
+        <button id="role-supplier-btn" class="role-pill" data-role="supplier">Supplier View</button>
+      </div>
+
+      <div id="supplier-picker-wrap" class="supplier-picker hidden">
+        <label for="preview-supplier-select" class="micro-label">Previewing as Supplier</label>
+        <select id="preview-supplier-select" class="select-sm"></select>
+      </div>
+
+      <nav id="nav-links" class="nav-links"></nav>
+
+      <div class="sidebar-footer">
+        <div class="cap-widget" id="sidebar-cap-widget">
+          <div class="cap-widget-head">
+            <span class="micro-label">Pilot Cap Guard</span>
+            <span id="sidebar-cap-status" class="status-dot pass"></span>
+          </div>
+          <div class="cap-mini-row">
+            <span>Units</span>
+            <span id="sidebar-cap-units" class="mono">0 / 100</span>
+          </div>
+          <div class="meter"><div id="sidebar-cap-units-bar" class="meter-fill"></div></div>
+          <div class="cap-mini-row" style="margin-top:8px;">
+            <span>Cash (incl. IGST)</span>
+            <span id="sidebar-cap-cash" class="mono">₹0 / ₹100k</span>
+          </div>
+          <div class="meter"><div id="sidebar-cap-cash-bar" class="meter-fill"></div></div>
+        </div>
+        <div class="proto-tag">
+          <span class="proto-indicator"></span>
+          <span>Local Prototype · No Backend</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobile-nav-open" class="icon-btn mobile-only" aria-label="Open navigation">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div>
+            <h1 id="page-title" class="page-title">Control Tower</h1>
+            <p id="page-subtitle" class="page-subtitle">Precision unit economics, pilot cap enforcement & supplier governance</p>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="fx-ticker" id="fx-ticker" title="Edit base FX & spread in Settings">
+            <span class="fx-label">USD/INR</span>
+            <span id="fx-usd-val" class="mono">92.9088</span>
+            <span class="fx-sep">|</span>
+            <span class="fx-label">CNY/INR</span>
+            <span id="fx-cny-val" class="mono">12.8240</span>
+          </div>
+          <div class="precision-group" role="group" aria-label="Decimal precision">
+            <button class="prec-btn" data-prec="2">2dp</button>
+            <button class="prec-btn active" data-prec="3">3dp</button>
+            <button class="prec-btn" data-prec="5">5dp</button>
+          </div>
+          <button id="btn-export-csv" class="btn btn-secondary btn-sm">Export CSV</button>
+        </div>
+      </header>
+
+      <div id="role-banner" class="role-banner hidden"></div>
+
+      <main id="view-root" class="view-root" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <!-- Slide-Over Detail Drawer -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+  <aside id="drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <div class="drawer-head">
+      <div>
+        <div id="drawer-kicker" class="micro-label"></div>
+        <h2 id="drawer-title" class="drawer-title"></h2>
+      </div>
+      <button id="drawer-close" class="icon-btn" aria-label="Close drawer">&times;</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <!-- Toast Container -->
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
