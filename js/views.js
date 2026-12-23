@@ -921,7 +921,8 @@ export function renderSkuDrawer(state, skuId, selectedQuoteId = null) {
           <select id="drawer-quote-switch" class="select-sm" data-sku-id="${esc(sku.id)}">
             ${skuQuotes.map((q) => {
               const s = state.suppliers.find((x) => x.id === q.supplierId);
-              return `<option value="${esc(q.id)}" ${q.id === quote?.id ? 'selected' : ''}>${esc(q.id)} — ${esc(s?.name)} (${esc(q.incoterm)}, ${esc(q.currency)} ${esc(q.unitPrice ?? '?')})</option>`;
+              const qe = calculateUnitEconomics({ sku, quote: q, settings: state.settings, qtyOverride: qty });
+              return `<option value="${esc(q.id)}" ${q.id === quote?.id ? 'selected' : ''}>${esc(q.id)} — ${esc(s?.name)} (${esc(q.incoterm)}, ${qe.unitPriceForeignMicro !== null ? formatFx(qe.unitPriceForeignMicro, q.currency, 4) + ' @ ' + qty + 'u' : 'quote missing'})</option>`;
             }).join('')}
           </select>
         </div>
