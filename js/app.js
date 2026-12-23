@@ -38,6 +38,7 @@ import {
   renderSuppliers,
   statusBadge,
 } from './views.js';
+import { handleOperationsClick, renderOperations } from './operations.js';
 
 let state = loadState();
 let currentView = state.settings.viewRole === 'supplier' ? 'sup-home' : 'overview';
@@ -176,8 +177,13 @@ function renderView() {
   switch (currentView) {
     case 'suppliers':
       titleEl.textContent = 'Suppliers Directory';
-      subEl.textContent = 'China-first sourcing clusters, factory vs marketplace identity & compliance checklists';
+      subEl.textContent = 'Alibaba, IndiaMART, direct and global suppliers - identity, sourcing channel and compliance';
       root.innerHTML = renderSuppliers(state, filters);
+      break;
+    case 'operations':
+      titleEl.textContent = 'Supply Operations';
+      subEl.textContent = 'Suppliers, products, inventory and external system integrations';
+      root.innerHTML = renderOperations(state, new URLSearchParams(location.search).get('ops') || 'overview');
       break;
     case 'catalog':
       titleEl.textContent = 'SKU Catalog & Cost Studio';
@@ -305,6 +311,16 @@ function openPoDetailDrawer(poId) {
 
 // Event Delegation
 document.addEventListener('click', (e) => {
+  if (handleOperationsClick(e, state, renderView, (msg) => toast(msg, 'pass'))) return;
+  const opsTab = e.target.closest('[data-ops-tab]');
+  if (opsTab) {
+    const url = new URL(location.href);
+    url.searchParams.set('ops', opsTab.dataset.opsTab);
+    history.replaceState({}, '', url);
+    if (currentView !== 'operations') currentView = 'operations';
+    renderView();
+    return;
+  }
   const navBtn = e.target.closest('[data-nav]');
   if (navBtn) {
     navigate(navBtn.dataset.nav);

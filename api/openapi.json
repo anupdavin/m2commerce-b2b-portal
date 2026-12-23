@@ -1,0 +1,25 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "M2Commerce SupplyOS API", "version": "1.0.0", "description": "Supplier, product and inventory API. Marketplace sourcing is recorded as supplier data; this API does not scrape Alibaba or IndiaMART." },
+  "servers": [{ "url": "https://YOUR_API_HOST/api/v1", "description": "Replace with your deployed API URL" }],
+  "security": [{ "BearerAuth": [] }],
+  "components": {
+    "securitySchemes": { "BearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "API key" } },
+    "schemas": {
+      "Supplier": { "type": "object", "required": ["id", "name", "source"], "properties": { "id": {"type":"string"}, "name": {"type":"string"}, "source": {"type":"string","examples":["Alibaba","IndiaMART","1688","Direct / Other"]}, "location":{"type":"string"}, "status":{"type":"string"}, "email":{"type":"string"}, "website":{"type":"string"}, "notes":{"type":"string"} } },
+      "Product": { "type":"object", "required": ["id", "name"], "properties": { "id":{"type":"string"}, "name":{"type":"string"}, "category":{"type":"string"}, "status":{"type":"string"}, "unit":{"type":"string"} } },
+      "Inventory": { "type":"object", "required":["sku","onHand","reserved","reorderAt"], "properties":{"sku":{"type":"string"},"onHand":{"type":"integer","minimum":0},"reserved":{"type":"integer","minimum":0},"reorderAt":{"type":"integer","minimum":0},"updatedAt":{"type":"string","format":"date-time"}} },
+      "CollectionResponse": { "type":"object", "properties":{"data":{"type":"array","items":{"type":"object"}},"count":{"type":"integer"}} }
+    }
+  },
+  "paths": {
+    "/health": {"get":{"security":[],"summary":"Health check","responses":{"200":{"description":"API health and whether key configuration is active"}}}},
+    "/openapi.json": {"get":{"security":[],"summary":"OpenAPI document","responses":{"200":{"description":"This API schema"}}}},
+    "/suppliers": {"get":{"summary":"List suppliers","parameters":[{"in":"query","name":"q","schema":{"type":"string"},"description":"Search supplier fields"}],"responses":{"200":{"description":"Supplier collection"}}},"post":{"summary":"Create supplier","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Supplier"}}}},"responses":{"201":{"description":"Created"},"409":{"description":"Duplicate ID"}}}},
+    "/suppliers/{id}": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"get":{"summary":"Get supplier","responses":{"200":{"description":"Supplier"},"404":{"description":"Not found"}}},"patch":{"summary":"Update supplier","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Supplier"}}}},"responses":{"200":{"description":"Updated"}}}},
+    "/products": {"get":{"summary":"List products","parameters":[{"in":"query","name":"q","schema":{"type":"string"}}],"responses":{"200":{"description":"Product collection"}}},"post":{"summary":"Create product","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Product"}}}},"responses":{"201":{"description":"Created"}}}},
+    "/products/{id}": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"get":{"summary":"Get product","responses":{"200":{"description":"Product"}}},"patch":{"summary":"Update product","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Product"}}}},"responses":{"200":{"description":"Updated"}}}},
+    "/inventory": {"get":{"summary":"List inventory","responses":{"200":{"description":"Inventory records"}}}},
+    "/inventory/{sku}": {"parameters":[{"in":"path","name":"sku","required":true,"schema":{"type":"string"}}],"get":{"summary":"Get stock by SKU","responses":{"200":{"description":"Stock record"}}},"patch":{"summary":"Update stock counts","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Inventory"}}}},"responses":{"200":{"description":"Updated stock"},"422":{"description":"Counts must be non-negative integers"}}}}
+  }
+}
