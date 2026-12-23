@@ -1,0 +1,23 @@
+{
+  "name": "m2commerce-supplyos",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "M2Commerce SupplyOS: B2B Supplier Management & Landed-Cost Ledger",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node tests/money.test.mjs && npm run lint",
+    "check:emdash": "node tests/no-emdash.mjs",
+    "hooks:install": "node -e \"import('node:fs').then(fs => { if (fs.existsSync('.git')) { import('node:child_process').then(cp => cp.execSync('git config core.hooksPath .githooks', { stdio: 'inherit' })); } })\"",
+    "prepare": "npm run hooks:install",
+    "lint": "npm run check:emdash && node --check server.js && node --check js/money.js && node --check js/seed.js && node --check js/store.js && node --check js/views.js && node --check js/app.js && node --check tests/no-emdash.mjs",
+    "test": "node tests/money.test.mjs && node tests/no-emdash.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

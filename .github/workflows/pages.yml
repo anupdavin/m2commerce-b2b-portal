@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Check for banned emdashes
+        run: node tests/no-emdash.mjs
       - name: Run precision money engine tests
         run: node tests/money.test.mjs
       - name: Verify JS syntax

@@ -1,5 +1,5 @@
 /**
- * M2Commerce SupplyOS — Application Controller
+ * M2Commerce SupplyOS - Application Controller
  */
 
 import {
@@ -101,7 +101,7 @@ function renderChrome() {
   if (role === 'supplier') {
     const sup = state.suppliers.find((s) => s.id === state.settings.previewSupplierId);
     banner.classList.remove('hidden');
-    banner.innerHTML = `<span><strong>Supplier View Active (${esc(sup?.name || '')}):</strong> Strictly isolated — buyer selling prices, margins, CAC, RTO, rival bids & pilot cash cap are hidden.</span><button class="btn btn-secondary btn-xs" id="banner-return-buyer">Exit Supplier View</button>`;
+    banner.innerHTML = `<span><strong>Supplier View Active (${esc(sup?.name || '')}):</strong> Strictly isolated: buyer selling prices, margins, CAC, RTO, rival bids & pilot cash cap are hidden.</span><button class="btn btn-secondary btn-xs" id="banner-return-buyer">Exit Supplier View</button>`;
   } else {
     banner.classList.add('hidden');
   }
@@ -223,7 +223,7 @@ function openQuoteFormDrawer({ quoteId = null, rfqId = null, skuId = null }) {
     .map((s) => `<option value="${esc(s.id)}" ${(existing?.supplierId || (isSupplier ? state.settings.previewSupplierId : '')) === s.id ? 'selected' : ''}>${esc(s.name)} (${esc(s.channel)})</option>`)
     .join('');
   const skuOptions = state.skus
-    .map((s) => `<option value="${esc(s.id)}" ${(existing?.skuId || skuId) === s.id ? 'selected' : ''}>${esc(s.id)} — ${esc(s.title)}</option>`)
+    .map((s) => `<option value="${esc(s.id)}" ${(existing?.skuId || skuId) === s.id ? 'selected' : ''}>${esc(s.id)} - ${esc(s.title)}</option>`)
     .join('');
 
   openDrawer({
@@ -284,7 +284,7 @@ function openPoDetailDrawer(poId) {
     title: `${sku?.title || po.skuId} (${po.qty} units)`,
     html: `
       <div class="stack-md">
-        <div class="row">${statusBadge(po.status)} <span class="badge">${esc(po.incoterm)}</span> <span class="badge">ETA ${esc(po.eta || '—')}</span></div>
+        <div class="row">${statusBadge(po.status)} <span class="badge">${esc(po.incoterm)}</span> <span class="badge">ETA ${esc(po.eta || '-')}</span></div>
         <div class="panel">
           <div class="section-title" style="margin-bottom:8px;">Cash Payment Schedule (Zero Surprise Outlays)</div>
           <div class="ledger-row"><span>1. Deposit to ${esc(sup?.name)} (30% FOB)</span><span class="mono">${formatInr(dep30, d)}</span></div>
@@ -502,7 +502,7 @@ document.addEventListener('click', (e) => {
             <div class="field"><label>Target Selling Price (₹)</label><input name="sellingPriceInr" class="input mono" placeholder="799.000" /></div>
             <div class="field"><label>Initial Qty</label><input name="proposedQty" type="number" class="input mono" value="25" /></div>
           </div>
-          <div class="muted" style="font-size:11.5px;">Packaging, delivery, CAC, weight & carton dimensions stay visibly null until verified — preventing fake profitability.</div>
+          <div class="muted" style="font-size:11.5px;">Packaging, delivery, CAC, weight & carton dimensions stay visibly null until verified, preventing fake profitability.</div>
           <button type="submit" class="btn btn-primary btn-sm">Create SKU</button>
         </form>
       `,
@@ -513,7 +513,7 @@ document.addEventListener('click', (e) => {
       title: 'Create New RFQ',
       html: `
         <form id="new-rfq-form" class="stack-md">
-          <div class="field"><label>SKU</label><select name="skuId" class="select">${state.skus.map((s) => `<option value="${esc(s.id)}">${esc(s.id)} — ${esc(s.title)}</option>`).join('')}</select></div>
+          <div class="field"><label>SKU</label><select name="skuId" class="select">${state.skus.map((s) => `<option value="${esc(s.id)}">${esc(s.id)} - ${esc(s.title)}</option>`).join('')}</select></div>
           <div class="field"><label>RFQ Title</label><input name="title" class="input" required placeholder="Pilot trial quote request" /></div>
           <div class="field-grid">
             <div class="field"><label>Target Qty</label><input name="targetQty" type="number" class="input mono" value="30" required /></div>
@@ -531,7 +531,7 @@ document.addEventListener('click', (e) => {
       title: 'Draft Purchase Order',
       html: `
         <form id="new-po-form" class="stack-md">
-          <div class="field"><label>Approved Quote</label><select name="quoteId" class="select">${state.quotes.filter((q) => q.unitPrice !== null).map((q) => `<option value="${esc(q.id)}">${esc(q.id)} — ${esc(q.skuId)} (${esc(q.currency)} ${esc(q.unitPrice)}, MOQ ${q.moq})</option>`).join('')}</select></div>
+          <div class="field"><label>Approved Quote</label><select name="quoteId" class="select">${state.quotes.filter((q) => q.unitPrice !== null).map((q) => `<option value="${esc(q.id)}">${esc(q.id)} - ${esc(q.skuId)} (${esc(q.currency)} ${esc(q.unitPrice)}, MOQ ${q.moq})</option>`).join('')}</select></div>
           <div class="field-grid-2">
             <div class="field"><label>Quantity</label><input name="qty" type="number" class="input mono" value="10" min="1" max="500" required /></div>
             <div class="field"><label>Target ETA</label><input name="eta" type="date" class="input" value="2027-02-20" /></div>
@@ -777,7 +777,7 @@ document.addEventListener('submit', (e) => {
       heightCm: null,
       complianceStatus: 'Pending Audit',
       complianceNotes: 'Pending supplier docs & BIS/QCO check.',
-      evidenceTier: 'Manual Entry — Incomplete',
+      evidenceTier: 'Manual Entry (Incomplete)',
       defaultQuoteId: null,
       proposedQty: Number(fd.get('proposedQty')) || 20,
     });
@@ -886,14 +886,14 @@ document.addEventListener('submit', (e) => {
       eta: String(fd.get('eta')),
       incoterm: quote.incoterm,
       milestones: [],
-      notes: 'Draft PO — verify compliance docs & cap guard before deposit.',
+      notes: 'Draft PO: verify compliance docs & cap guard before deposit.',
     };
     state.pos.push(newPo);
     const portfolio = evaluatePilotPortfolio(state.pos, state.skus, state.quotes, state.settings);
     commit('Drafted PO', newPo.id, `${qty} units`);
     closeDrawer();
     renderView();
-    toast(portfolio.capBreached ? 'Draft added — WARNING: pilot cap breached!' : `Created ${newPo.id}`, portfolio.capBreached ? 'fail' : 'pass');
+    toast(portfolio.capBreached ? 'Draft added. WARNING: pilot cap breached!' : `Created ${newPo.id}`, portfolio.capBreached ? 'fail' : 'pass');
     return;
   }
 
@@ -917,7 +917,7 @@ document.addEventListener('submit', (e) => {
     };
     commit('Updated global FX/cost assumptions', 'Settings', `USD ${state.settings.fx.usdInr} · Spread ${state.settings.fx.bankSpreadPct}%`);
     renderView();
-    toast('Global assumptions applied — all SKUs recalculated', 'pass');
+    toast('Global assumptions applied: all SKUs recalculated', 'pass');
   }
 });
 

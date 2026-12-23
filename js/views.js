@@ -1,5 +1,5 @@
 /**
- * M2Commerce SupplyOS — Pure View Renderers
+ * M2Commerce SupplyOS - Pure View Renderers
  * Buyer Admin views + Isolated Supplier View (zero margin/selling-price leakage to suppliers).
  */
 
@@ -85,7 +85,7 @@ export function renderOverview(state) {
   if (portfolio.capBreached) {
     alerts.push({
       sev: 'fail',
-      title: 'Pilot Cap Breached — Hard Stop',
+      title: 'Pilot Cap Breached: Hard Stop',
       desc: `${portfolio.unitOverflow > 0 ? `+${portfolio.unitOverflow} units over 100 cap. ` : ''}${portfolio.cashOverflowMicro > 0n ? `+${formatInr(portfolio.cashOverflowMicro, d)} over ₹100,000 cap.` : ''}`,
       actionLabel: 'Fix POs',
       actionType: 'nav',
@@ -102,7 +102,7 @@ export function renderOverview(state) {
       alerts.push({
         sev: 'fail',
         title: `Volumetric Trap on ${q.id} (${sup.channel})`,
-        desc: `Carton bills at ${formatMicro(e.volWeightKg, { decimals: 3 })}kg vs ${formatMicro(e.actualWeightKg, { decimals: 3 })}kg actual — leaking ${formatInr(e.volPenaltyInrUnit, d)}/unit extra freight.`,
+        desc: `Carton bills at ${formatMicro(e.volWeightKg, { decimals: 3 })}kg vs ${formatMicro(e.actualWeightKg, { decimals: 3 })}kg actual, leaking ${formatInr(e.volPenaltyInrUnit, d)}/unit extra freight.`,
         actionLabel: 'Compare RFQ',
         actionType: 'nav',
         actionId: 'rfqs',
@@ -146,7 +146,7 @@ export function renderOverview(state) {
     alerts.push({
       sev: 'warn',
       title: `${missingSku.length} SKU missing verified cost/weight data`,
-      desc: `${missingSku.map((s) => s.id).join(', ')} kept visibly null — blocked from qualification until supplier quotes confirmed.`,
+      desc: `${missingSku.map((s) => s.id).join(', ')} kept visibly null and blocked from qualification until supplier quotes confirmed.`,
       actionLabel: 'Open Catalog',
       actionType: 'nav',
       actionId: 'catalog',
@@ -178,7 +178,7 @@ export function renderOverview(state) {
           <div class="muted" style="font-size:11.5px;">${esc(sku.title)}</div>
         </td>
         <td>
-          <div>${esc(sup?.name || '—')}</div>
+          <div>${esc(sup?.name || '-')}</div>
           <div class="muted nowrap" style="font-size:11px;">${esc(sup?.channel || '')} · ${esc(quote.incoterm)}</div>
         </td>
         <td class="num">${po.qty}</td>
@@ -213,7 +213,7 @@ export function renderOverview(state) {
         <div class="kpi-card">
           <div class="micro-label">Est. Pilot Contribution</div>
           <div class="kpi-value ${portfolio.totalExpectedProfitMicro >= 0n ? 'text-pass' : 'text-fail'}">${formatInr(portfolio.totalExpectedProfitMicro, d)}</div>
-          <div class="kpi-foot"><span>Weighted Net Margin</span><span class="mono">${portfolio.weightedMarginPct !== null ? formatMicro(portfolio.weightedMarginPct, { decimals: 2, grouped: false }) + '%' : '—'}</span></div>
+          <div class="kpi-foot"><span>Weighted Net Margin</span><span class="mono">${portfolio.weightedMarginPct !== null ? formatMicro(portfolio.weightedMarginPct, { decimals: 2, grouped: false }) + '%' : '-'}</span></div>
         </div>
         <div class="kpi-card">
           <div class="micro-label">Hidden Cost Leakage</div>
@@ -274,7 +274,7 @@ export function renderOverview(state) {
         <div class="row-between">
           <div>
             <h2 class="section-title">Precision & Data Honesty Notice</h2>
-            <p class="section-sub">Every currency computation runs on exact 64-bit integer micro-units (<span class="mono">10⁻⁶</span> precision — zero floating-point rounding drift). Reference product links & USD/INR <span class="mono">92.9088</span> come from your repository research records; freight, CAC, packaging & return rates marked <strong>Demo</strong> are editable test assumptions — verify with live forwarder/supplier quotes before committing capital.</p>
+            <p class="section-sub">Every currency computation runs on exact 64-bit integer micro-units (<span class="mono">10⁻⁶</span> precision, zero floating-point rounding drift). Reference product links & USD/INR <span class="mono">92.9088</span> come from your repository research records; freight, CAC, packaging & return rates marked <strong>Demo</strong> are editable test assumptions. Verify with live forwarder/supplier quotes before committing capital.</p>
           </div>
           <div class="row">
             <button class="btn btn-secondary btn-sm" data-action="nav" data-id="rfqs">Compare Quotes</button>
@@ -396,10 +396,10 @@ export function renderCatalog(state) {
         </div>
         <div class="sku-body">
           <div>
-            <div class="micro-label">${esc(sku.category)} · HSN ${esc(sku.hsnCode || '—')}</div>
+            <div class="micro-label">${esc(sku.category)} · HSN ${esc(sku.hsnCode || '-')}</div>
             <div class="sku-title" style="margin-top:3px;">${esc(sku.title)}</div>
           </div>
-          <div class="muted" style="font-size:11.5px;">${esc(sup?.name || 'No supplier')} · ${esc(quote?.incoterm || '—')} · <span class="nowrap">MOQ <span class="mono">${quote?.moq ?? '—'}</span></span></div>
+          <div class="muted" style="font-size:11.5px;">${esc(sup?.name || 'No supplier')} · ${esc(quote?.incoterm || '-')} · <span class="nowrap">MOQ <span class="mono">${quote?.moq ?? '-'}</span></span></div>
           <div class="sku-metrics-row">
             <div>
               <div class="sku-metric-label">Landed Eco / u ${sku.proposedQty ? '' : `<span class="text-warn">(at ${qty}u)</span>`}</div>
@@ -407,7 +407,7 @@ export function renderCatalog(state) {
             </div>
             <div>
               <div class="sku-metric-label">Target SP / Bench</div>
-              <div class="sku-metric-val">${formatInr(econ.sellingPriceUnit, 2)} <span class="muted" style="font-size:10.5px;font-weight:400;">/ ${sku.indianBenchmarkInr ? '₹' + sku.indianBenchmarkInr : '—'}</span></div>
+              <div class="sku-metric-val">${formatInr(econ.sellingPriceUnit, 2)} <span class="muted" style="font-size:10.5px;font-weight:400;">/ ${sku.indianBenchmarkInr ? '₹' + sku.indianBenchmarkInr : '-'}</span></div>
             </div>
             <div>
               <div class="sku-metric-label">Contribution / u</div>
@@ -415,7 +415,7 @@ export function renderCatalog(state) {
             </div>
             <div>
               <div class="sku-metric-label">Net Margin %</div>
-              <div class="sku-metric-val ${econ.marginPct === null ? 'text-warn' : econ.marginPct >= toMicro(state.settings.gates.minMarginPct) ? 'text-pass' : 'text-fail'}">${econ.marginPct !== null ? formatMicro(econ.marginPct, { decimals: 2, grouped: false }) + '%' : '—'}</div>
+              <div class="sku-metric-val ${econ.marginPct === null ? 'text-warn' : econ.marginPct >= toMicro(state.settings.gates.minMarginPct) ? 'text-pass' : 'text-fail'}">${econ.marginPct !== null ? formatMicro(econ.marginPct, { decimals: 2, grouped: false }) + '%' : '-'}</div>
             </div>
           </div>
           <div class="muted" style="font-size:10.5px;">${esc(sku.evidenceTier)}</div>
@@ -462,7 +462,7 @@ export function renderRfqs(state) {
       return `
         <tr class="${isWinner ? 'row-highlight' : isTrap ? 'row-danger' : ''}">
           <td style="min-width:170px;">
-            <div style="font-weight:600;">${esc(sup?.name || '—')} ${isWinner ? '<span class="badge pass">Best Landed</span>' : ''} ${isTrap ? '<span class="badge fail">Sticker Trap</span>' : ''}</div>
+            <div style="font-weight:600;">${esc(sup?.name || '-')} ${isWinner ? '<span class="badge pass">Best Landed</span>' : ''} ${isTrap ? '<span class="badge fail">Sticker Trap</span>' : ''}</div>
             <div class="muted" style="font-size:11px;"><span class="mono">${esc(q.id)}</span> · <strong>${esc(q.incoterm)}</strong> · ${esc(sup?.channel)} · ${esc(q.label)}</div>
           </td>
           <td class="num">${formatFx(econ.unitPriceForeignMicro, q.currency, 4)}</td>
@@ -560,11 +560,11 @@ export function renderPos(state) {
       <tr class="${po.status === 'Cancelled' ? 'muted' : ''}">
         <td class="nowrap">
           <div style="font-weight:700;" class="mono">${esc(po.id)}</div>
-          <div class="muted" style="font-size:11px;">ETA ${esc(po.eta || '—')}</div>
+          <div class="muted" style="font-size:11px;">ETA ${esc(po.eta || '-')}</div>
         </td>
         <td>
-          <div style="font-weight:600;">${esc(sku?.id)} — ${esc(sku?.title || '—')}</div>
-          <div class="muted" style="font-size:11.5px;">${esc(sup?.name || '—')} · ${esc(po.incoterm || '')}</div>
+          <div style="font-weight:600;">${esc(sku?.id)} - ${esc(sku?.title || '-')}</div>
+          <div class="muted" style="font-size:11.5px;">${esc(sup?.name || '-')} · ${esc(po.incoterm || '')}</div>
         </td>
         <td class="num">
           <input type="number" min="1" max="500" class="input mono po-qty-input" data-po-id="${esc(po.id)}" value="${po.qty}" style="width:74px;padding:4px 6px;text-align:right;" ${po.status === 'Cancelled' ? 'disabled' : ''} />
@@ -590,7 +590,7 @@ export function renderPos(state) {
       <div class="panel" style="${portfolio.capBreached ? 'border-color:var(--fail-border);background:var(--fail-bg);' : ''}">
         <div class="row-between">
           <div>
-            <div class="micro-label">${portfolio.capBreached ? 'HARD CAP BREACHED — APPROVAL BLOCKED' : 'Pilot Aggregate Cap Guard — Active'}</div>
+            <div class="micro-label">${portfolio.capBreached ? 'HARD CAP BREACHED: APPROVAL BLOCKED' : 'Pilot Aggregate Cap Guard: Active'}</div>
             <div style="font-size:15px;font-weight:700;margin-top:3px;" class="mono">
               ${portfolio.totalUnits} / ${portfolio.maxUnits} units &nbsp;·&nbsp; ${formatInr(portfolio.totalCashMicro, d)} / ₹100,000.000
             </div>
@@ -664,7 +664,7 @@ export function renderSettings(state) {
             <div class="field"><label>Default CHA Fee (₹)</label><input name="logistics.defaultChaFeeInr" class="input mono" value="${esc(s.logistics.defaultChaFeeInr)}" /></div>
           </div>
           <label class="check-item">
-            <span><strong>ITC Eligible (Registered GST)</strong> — subtract IGST from Economic COGS (still counted in ₹100k Cash Cap!)</span>
+            <span><strong>ITC Eligible (Registered GST)</strong>: subtract IGST from Economic COGS (still counted in ₹100k Cash Cap!)</span>
             <input type="checkbox" name="customs.itcEligible" ${s.customs.itcEligible ? 'checked' : ''} />
           </label>
 
@@ -759,7 +759,7 @@ export function renderSupplierPortal(state, tab = 'sup-home') {
     return `
       <div class="stack-md">
         <div class="panel">
-          <h2 class="section-title">Assigned RFQs — ${esc(sup.name)}</h2>
+          <h2 class="section-title">Assigned RFQs: ${esc(sup.name)}</h2>
           <p class="section-sub">Submit or revise exact tier price, MOQ, gross packed weight and outer carton L×W×H. M2Commerce internal pricing is hidden.</p>
         </div>
         ${myRfqs.length === 0 ? '<div class="panel muted">No RFQs currently assigned to this supplier.</div>' : myRfqs.map((r) => {
@@ -796,7 +796,7 @@ export function renderSupplierPortal(state, tab = 'sup-home') {
       <div class="panel-flush">
         <div class="panel-header">
           <div>
-            <h2 class="section-title">My Purchase Orders — ${esc(sup.name)}</h2>
+            <h2 class="section-title">My Purchase Orders: ${esc(sup.name)}</h2>
             <p class="section-sub">Buyer-approved draft/active orders assigned solely to your factory</p>
           </div>
         </div>
@@ -815,7 +815,7 @@ export function renderSupplierPortal(state, tab = 'sup-home') {
                     <td>${esc(sku?.title || po.skuId)}</td>
                     <td class="num">${po.qty}</td>
                     <td>${esc(po.incoterm)}</td>
-                    <td class="num">${q ? formatFx(toMicro(q.unitPrice), q.currency, 4) : '—'}</td>
+                    <td class="num">${q ? formatFx(toMicro(q.unitPrice), q.currency, 4) : '-'}</td>
                     <td>${statusBadge(po.status)}</td>
                     <td class="mono">${esc(po.eta)}</td>
                   </tr>
@@ -832,7 +832,7 @@ export function renderSupplierPortal(state, tab = 'sup-home') {
     return `
       <div class="panel stack-md">
         <div>
-          <h2 class="section-title">Compliance Document Checklist — ${esc(sup.name)}</h2>
+          <h2 class="section-title">Compliance Document Checklist: ${esc(sup.name)}</h2>
           <p class="section-sub">Upload slots will connect to Cloud Storage when backend is linked. Prototype allows toggling checklist readiness.</p>
         </div>
         <div class="stack-sm">
@@ -909,9 +909,9 @@ export function renderSkuDrawer(state, skuId, selectedQuoteId = null) {
       <div class="row" style="gap:14px;align-items:flex-start;">
         ${sku.image ? `<img src="${esc(sku.image)}" alt="${esc(sku.title)}" style="width:84px;height:84px;border-radius:8px;object-fit:cover;border:1px solid var(--border);" />` : ''}
         <div style="flex:1;min-width:200px;">
-          <div class="row">${statusBadge(gateRes.overall === 'qualified' ? 'Qualified' : gateRes.fails > 0 ? `${gateRes.fails} Gate Failures` : `${gateRes.warns} Pending`)} <span class="badge">HSN ${esc(sku.hsnCode || '—')}</span></div>
+          <div class="row">${statusBadge(gateRes.overall === 'qualified' ? 'Qualified' : gateRes.fails > 0 ? `${gateRes.fails} Gate Failures` : `${gateRes.warns} Pending`)} <span class="badge">HSN ${esc(sku.hsnCode || '-')}</span></div>
           <div style="font-size:12px;color:var(--text-secondary);margin-top:6px;">${esc(sku.complianceNotes || '')}</div>
-          <div class="muted" style="font-size:11px;margin-top:4px;">Benchmark: ${esc(sku.benchmarkNote || '—')}</div>
+          <div class="muted" style="font-size:11px;margin-top:4px;">Benchmark: ${esc(sku.benchmarkNote || '-')}</div>
         </div>
       </div>
 
@@ -921,8 +921,7 @@ export function renderSkuDrawer(state, skuId, selectedQuoteId = null) {
           <select id="drawer-quote-switch" class="select-sm" data-sku-id="${esc(sku.id)}">
             ${skuQuotes.map((q) => {
               const s = state.suppliers.find((x) => x.id === q.supplierId);
-              const qe = calculateUnitEconomics({ sku, quote: q, settings: state.settings, qtyOverride: qty });
-              return `<option value="${esc(q.id)}" ${q.id === quote?.id ? 'selected' : ''}>${esc(q.id)} — ${esc(s?.name)} (${esc(q.incoterm)}, ${qe.unitPriceForeignMicro !== null ? formatFx(qe.unitPriceForeignMicro, q.currency, 4) + ' @ ' + qty + 'u' : 'quote missing'})</option>`;
+              return `<option value="${esc(q.id)}" ${q.id === quote?.id ? 'selected' : ''}>${esc(q.id)} - ${esc(s?.name)} (${esc(q.incoterm)}, ${esc(q.currency)} ${esc(q.unitPrice ?? '?')})</option>`;
             }).join('')}
           </select>
         </div>
@@ -931,7 +930,7 @@ export function renderSkuDrawer(state, skuId, selectedQuoteId = null) {
       <div class="panel" style="background:var(--surface-subtle);">
         <div class="row-between" style="margin-bottom:8px;">
           <div class="micro-label">Exact Paisa-by-Paisa Waterfall (Net Rev ex-GST = ${formatInr(econ.netRevenueUnit, d)})</div>
-          <span class="mono" style="font-size:10.5px;color:var(--pass);">Δ Recon: ${econ.reconciliationDeltaMicro !== null ? formatInr(econ.reconciliationDeltaMicro, 6) : '—'}</span>
+          <span class="mono" style="font-size:10.5px;color:var(--pass);">Δ Recon: ${econ.reconciliationDeltaMicro !== null ? formatInr(econ.reconciliationDeltaMicro, 6) : '-'}</span>
         </div>
         ${buildWaterfallHtml(econ, d)}
       </div>
@@ -976,14 +975,14 @@ export function renderSkuDrawer(state, skuId, selectedQuoteId = null) {
       </form>
 
       <div class="panel">
-        <div class="section-title" style="margin-bottom:8px;">Exact Unit Ledger Breakdown (${qty} units · ${esc(quote?.incoterm || '—')})</div>
+        <div class="section-title" style="margin-bottom:8px;">Exact Unit Ledger Breakdown (${qty} units · ${esc(quote?.incoterm || '-')})</div>
         <div class="ledger-row"><span>FOB Base (${formatFx(econ.unitPriceForeignMicro, econ.currency, 4)} × ${formatMicro(econ.fxBaseMicro, { decimals: 4 })})</span><span class="mono">${formatInr(econ.baseFobInrBaseFx, d)}</span></div>
         <div class="ledger-row sub"><span>Bank FX Spread (${formatMicro(econ.fxSpreadPctMicro, { decimals: 2 })}%)</span><span class="mono">${formatInr(econ.fxSpreadInrUnit, d)}</span></div>
         <div class="ledger-row sub"><span>Wire Fee + EXW Pickup + QC (amortized / ${qty}u)</span><span class="mono">${formatInr(econ.wireFeeInrUnit + econ.exwPickupInrUnit + econ.inspectionFeeInrUnit, d)}</span></div>
         <div class="ledger-row"><span>Freight (chg ${formatMicro(econ.chargeableWeightKg, { decimals: 3 })}kg ${econ.isVolumetricPenalty ? '⚠ VOL' : 'actual'})</span><span class="mono">${formatInr(econ.baseFreightUnit, d)}</span></div>
         <div class="ledger-row sub"><span>Notional Insurance (${esc(state.settings.customs.defaultInsurancePct)}%)</span><span class="mono">${formatInr(econ.insuranceUnit, d)}</span></div>
         <div class="ledger-row"><span>Customs: BCD + SWS (10% of BCD)</span><span class="mono">${formatInr((econ.bcdUnit ?? 0n) + (econ.swsUnit ?? 0n), d)}</span></div>
-        <div class="ledger-row sub"><span>IGST Payable at Customs (${econ.itcEligible ? 'ITC recoverable — cash outlay!' : 'non-recoverable cost'})</span><span class="mono">${formatInr(econ.igstUnit, d)}</span></div>
+        <div class="ledger-row sub"><span>IGST Payable at Customs (${econ.itcEligible ? 'ITC recoverable, cash outlay!' : 'non-recoverable cost'})</span><span class="mono">${formatInr(econ.igstUnit, d)}</span></div>
         <div class="ledger-row sub"><span>CHA Clearance (amortized / ${qty}u)</span><span class="mono">${formatInr(econ.chaFeeInrUnit, d)}</span></div>
         <div class="ledger-row total"><span>Landed Cash Outlay / unit (incl. IGST)</span><span class="mono">${formatInr(econ.landedCashUnit, d)}</span></div>
         <div class="ledger-row"><span>Landed Economic Cost / unit (post-ITC)</span><span class="mono" style="font-weight:700;">${formatInr(econ.landedEconomicUnit, d)}</span></div>
@@ -991,7 +990,7 @@ export function renderSkuDrawer(state, skuId, selectedQuoteId = null) {
         <div class="ledger-row sub"><span>Packaging + Delivery + Marketplace + Gateway</span><span class="mono">${formatInr((econ.packagingUnit ?? 0n) + (econ.deliveryUnit ?? 0n) + (econ.marketplaceFeeUnit ?? 0n) + (econ.paymentGatewayUnit ?? 0n), d)}</span></div>
         <div class="ledger-row sub"><span>CAC + RTO Reserve + Defect Reserve</span><span class="mono">${formatInr((econ.cacUnit ?? 0n) + (econ.rtoReserveUnit ?? 0n) + (econ.defectReserveUnit ?? 0n), d)}</span></div>
         <div class="ledger-row total">
-          <span>Base Contribution / unit (${econ.marginPct !== null ? formatMicro(econ.marginPct, { decimals: 2, grouped: false }) + '%' : '—'})</span>
+          <span>Base Contribution / unit (${econ.marginPct !== null ? formatMicro(econ.marginPct, { decimals: 2, grouped: false }) + '%' : '-'})</span>
           <span class="mono ${econ.contributionUnit >= 0n ? 'text-pass' : 'text-fail'}">${formatInr(econ.contributionUnit, d)}</span>
         </div>
         <div class="ledger-row"><span>Downside Stress Contribution / unit</span><span class="mono ${down.contributionUnit >= 0n ? 'text-pass' : 'text-fail'}">${formatInr(down.contributionUnit, d)}</span></div>
@@ -1074,7 +1073,7 @@ export function renderRfqBriefDrawer(state, rfqId) {
   const sku = state.skus.find((s) => s.id === rfq?.skuId);
   if (!rfq) return '';
 
-  const text = `SUBJECT: RFQ ${rfq.id} — ${rfq.title} (Trial Order ${rfq.targetQty} pcs)
+  const text = `SUBJECT: RFQ ${rfq.id} - ${rfq.title} (Trial Order ${rfq.targetQty} pcs)
 
 Hello,
 We are requesting a formal quotation for a pilot order to India. Please reply with ALL fields below so we can evaluate fairly:
@@ -1104,7 +1103,7 @@ Ref SKU: ${sku?.id || ''} | Deadline: ${rfq.deadline}`;
 
   return `
     <div class="stack-md">
-      <p class="muted" style="font-size:12.5px;margin:0;">Ready-to-send bilingual EN / 简体中文 brief designed to force exact carton dimensions, HS codes, and factory proof — eliminating hidden volumetric freight traps before you pay a cent.</p>
+      <p class="muted" style="font-size:12.5px;margin:0;">Ready-to-send bilingual EN / 简体中文 brief designed to force exact carton dimensions, HS codes, and factory proof, eliminating hidden volumetric freight traps before you pay a cent.</p>
       <div class="pre-box" id="rfq-brief-text">${esc(text)}</div>
       <div class="row">
         <button class="btn btn-primary btn-sm" id="btn-copy-rfq">Copy Brief to Clipboard</button>

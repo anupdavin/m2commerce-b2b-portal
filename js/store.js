@@ -1,5 +1,5 @@
 /**
- * M2Commerce SupplyOS — Local Prototype Store & Audit Logger
+ * M2Commerce SupplyOS - Local Prototype Store & Audit Logger
  * Persists state to localStorage with safe migration, JSON/CSV export, and HTML escaping.
  */
 

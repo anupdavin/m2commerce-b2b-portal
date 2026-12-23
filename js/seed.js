@@ -1,5 +1,5 @@
 /**
- * M2Commerce SupplyOS — Seed Data (Prototype Mode)
+ * M2Commerce SupplyOS - Seed Data (Prototype Mode)
  * Sources real China-first reference records & evidence IDs from m2commerce-roadmap/research/memory/state.js
  * Illustrative test-scenario assumptions are EXPLICITLY labeled "Estimated (Demo Scenario)" so nothing is fabricated as verified.
  * No private emails, credentials, tax IDs, or personal identifiers.
@@ -11,7 +11,7 @@ export const INITIAL_SETTINGS = {
   previewSupplierId: 'SUP-CN-004',
   fx: {
     usdInr: '92.9088', // EV-0026 / EV-0037 (7 Dec 2026 Mataf indicative rate)
-    cnyInr: '12.8240', // Indicative demo reference — replace with live customs/bank rate
+    cnyInr: '12.8240', // Indicative demo reference; replace with live customs/bank rate
     bankSpreadPct: '2.250', // FX markup / remittance spread %
     wireFeeInr: '1850.000', // SWIFT / bank remittance fee per PO
     sourceNote: 'USD/INR 92.9088 from EV-0026 (7 Dec 2026 indicative, not customs rate). CNY/INR & spread are editable prototype defaults.',
@@ -81,7 +81,7 @@ export const INITIAL_SUPPLIERS = [
     paymentTerms: '30% deposit / 70% before ship (unconfirmed)',
     leadTimeDays: 14,
     sampleLeadDays: 7,
-    defectPolicy: 'Unconfirmed — request in RFQ',
+    defectPolicy: 'Unconfirmed: request in RFQ',
     tradeAssurance: true,
     evidenceId: 'EV-0027',
     listingUrl: 'https://www.alibaba.com/pla/ZMaker-2026-Dog-Licking-Bowl-with_1601765780378.html?biz=pla&mark=google_shopping&pcy=gb_en&product_id=1601765780378&searchText=pet+bowls+feeders',
@@ -107,7 +107,7 @@ export const INITIAL_SUPPLIERS = [
     entityType: 'Trading Company',
     verificationStatus: 'Unverified',
     incotermDefault: 'EXW',
-    paymentTerms: '100% TT upfront (typical trading co. — verify)',
+    paymentTerms: '100% TT upfront (typical trading co., verify)',
     leadTimeDays: 10,
     sampleLeadDays: 5,
     defectPolicy: 'Unconfirmed',
@@ -182,7 +182,7 @@ export const INITIAL_SUPPLIERS = [
       labelingSpec: false,
       bisQcoChecked: false,
     },
-    notes: 'Seeded from EV-0038/EV-0039. Published 500g gross weight & 12×12×16cm box (vol wt = 0.461kg < 0.500kg actual). Sample price US$100 listed — negotiate down! Food-contact certs require independent check.',
+    notes: 'Seeded from EV-0038/EV-0039. Published 500g gross weight & 12×12×16cm box (vol wt = 0.461kg < 0.500kg actual). Sample price US$100 listed; negotiate down! Food-contact certs require independent check.',
   },
   {
     id: 'SUP-CN-005',
@@ -197,7 +197,7 @@ export const INITIAL_SUPPLIERS = [
     paymentTerms: '30% / 70% Trade Assurance (confirm)',
     leadTimeDays: 15,
     sampleLeadDays: 6,
-    defectPolicy: 'Unconfirmed — request replacement SLA',
+    defectPolicy: 'Unconfirmed: request replacement SLA',
     tradeAssurance: true,
     evidenceId: 'EV-0043',
     listingUrl: 'https://www.alibaba.com/pla/2026-New-Trending-360-Rotate-Adjustable_1601828619756.html?biz=pla&mark=google_shopping&pcy=au_en&product_id=1601828619756&searchText=tablet+pc+stands',
@@ -226,7 +226,7 @@ export const INITIAL_SUPPLIERS = [
     paymentTerms: '30% / 70% (confirm)',
     leadTimeDays: 16,
     sampleLeadDays: 6,
-    defectPolicy: 'Unconfirmed — electronics DOA clause required',
+    defectPolicy: 'Unconfirmed: electronics DOA clause required',
     tradeAssurance: true,
     evidenceId: 'EV-0046',
     listingUrl: 'https://www.alibaba.com/pla/2026-New-Trending-360-Rotate-Adjustable_1601828619756.html?biz=pla&mark=google_shopping&pcy=au_en&product_id=1601828619756&searchText=tablet+pc+stands',
@@ -285,7 +285,7 @@ export const INITIAL_SKUS = [
     outputGstPct: '18.000',
     indianBenchmarkInr: '390.00',
     benchmarkNote: 'EV-0040 Amazon deal tracker (adjacent NALNIZ, not live checkout)',
-    sellingPriceInr: '899.000', // Test scenario target — user editable
+    sellingPriceInr: '899.000', // Test scenario target (user editable)
     packagingInr: '28.000',
     deliveryInr: '78.000',
     marketplaceFeePct: '14.500',
@@ -357,7 +357,7 @@ export const INITIAL_SKUS = [
     rtoRatePct: '11.000',
     defectRatePct: '2.000',
     reverseShipInr: '60.000',
-    packedWeightGrams: 340, // Demo estimate — missing in EV-0027
+    packedWeightGrams: 340, // Demo estimate (missing in EV-0027)
     lengthCm: 21,
     widthCm: 21,
     heightCm: 5.2,
@@ -377,7 +377,7 @@ export const INITIAL_SKUS = [
     igstPct: '12.000',
     outputGstPct: '12.000',
     indianBenchmarkInr: '1799.00',
-    benchmarkNote: 'EV-0044 PANCA tracked price ₹1,799 (Nov 20) — above ₹1,499 band',
+    benchmarkNote: 'EV-0044 PANCA tracked price ₹1,799 (Nov 20), above ₹1,499 band',
     sellingPriceInr: '1499.000',
     packagingInr: '55.000',
     deliveryInr: '118.000',
@@ -439,7 +439,7 @@ export const INITIAL_SKUS = [
     igstPct: '18.000',
     outputGstPct: '18.000',
     indianBenchmarkInr: '2118.00',
-    benchmarkNote: 'EV-0036 Emily Pets inflatable dog bed ₹2,118 — above target band',
+    benchmarkNote: 'EV-0036 Emily Pets inflatable dog bed ₹2,118, above target band',
     sellingPriceInr: null, // Intentionally null to demonstrate missing-data guard!
     packagingInr: null,
     deliveryInr: null,
@@ -527,7 +527,7 @@ export const INITIAL_QUOTES = [
     leadTimeDays: 12,
     sampleCostUsd: '12.00',
     status: 'Comparing',
-    sourceTag: 'DEMO — illustrates volumetric & EXW trap',
+    sourceTag: 'DEMO: illustrates volumetric & EXW trap',
   },
   {
     id: 'QT-003',
@@ -558,7 +558,7 @@ export const INITIAL_QUOTES = [
     leadTimeDays: 38,
     sampleCostUsd: '18.00',
     status: 'Awarded',
-    sourceTag: 'DEMO — Sea LCL vs Air Cargo comparison',
+    sourceTag: 'DEMO: Sea LCL vs Air Cargo comparison',
   },
   {
     id: 'QT-004',
@@ -682,7 +682,7 @@ export const INITIAL_QUOTES = [
     leadTimeDays: 10,
     sampleCostUsd: '15.00',
     status: 'Rejected',
-    sourceTag: 'EV-0031 — Screened out',
+    sourceTag: 'EV-0031: Screened out',
   },
   {
     id: 'QT-008',
@@ -710,7 +710,7 @@ export const INITIAL_QUOTES = [
     leadTimeDays: 30,
     sampleCostUsd: null,
     status: 'Blocked',
-    sourceTag: 'EV-0034 — MOQ 500 breaches 100-unit cap',
+    sourceTag: 'EV-0034: MOQ 500 breaches 100-unit cap',
   },
 ];
 
@@ -765,7 +765,7 @@ export const INITIAL_POS = [
       { label: 'Balance before Dispatch', pct: 70, status: 'Locked' },
       { label: 'Customs Duty + IGST Outlay', pct: 0, status: 'Pending' },
     ],
-    notes: 'Draft only — NO spending or contact authorized until compliance docs & owner approval are cleared.',
+    notes: 'Draft only: NO spending or contact authorized until compliance docs & owner approval are cleared.',
   },
   {
     id: 'PO-2026-002',

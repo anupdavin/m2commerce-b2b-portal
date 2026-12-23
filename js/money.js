@@ -1,5 +1,5 @@
 /**
- * M2Commerce SupplyOS — Exact Micro-Unit Financial Engine
+ * M2Commerce SupplyOS - Exact Micro-Unit Financial Engine
  * Uses BigInt scaled by 1,000,000 (1e6 micro-units per currency unit / 0.0001 cent precision).
  * Zero IEEE-754 floating-point drift. Zero double-counting.
  */
@@ -66,7 +66,7 @@ export function pctOf(base, pctMicro) {
 }
 
 /**
- * Convert micro-unit BigInt to JS number (for chart ratios only — never for math chains).
+ * Convert micro-unit BigInt to JS number (for chart ratios only, never for math chains).
  */
 export function fromMicro(m) {
   if (m === null || m === undefined) return null;
@@ -77,7 +77,7 @@ export function fromMicro(m) {
  * Format micro-unit BigInt with exact precision (2, 3, 4, or 5 decimal places) and optional Indian grouping.
  */
 export function formatMicro(micro, { decimals = 3, prefix = '', suffix = '', grouped = true } = {}) {
-  if (micro === null || micro === undefined) return '—';
+  if (micro === null || micro === undefined) return '-';
   const d = Math.max(0, Math.min(6, decimals));
   const neg = micro < 0n;
   const abs = neg ? -micro : micro;
@@ -493,7 +493,7 @@ export function evaluateGates({ sku, supplier, quote, baseEcon, downsideEcon, se
       ? 'Domestic / non-CN supplier paused'
       : isVerifiedFactory
         ? `Audited ${supplier.city || 'CN'} factory`
-        : `${supplier?.entityType || 'Listing'} — unverified factory`,
+        : `${supplier?.entityType || 'Listing'} (unverified factory)`,
   });
 
   // 2. MOQ <= Proposed Units
@@ -505,7 +505,7 @@ export function evaluateGates({ sku, supplier, quote, baseEcon, downsideEcon, se
     status: moq === null || moq === undefined ? 'warn' : qty >= moq ? (moq <= th.maxPilotUnits ? 'pass' : 'fail') : 'fail',
     detail:
       moq === null || moq === undefined
-        ? 'MOQ missing — blocks PO'
+        ? 'MOQ missing (blocks PO)'
         : qty < moq
           ? `MOQ ${moq} exceeds qty ${qty}`
           : moq > th.maxPilotUnits
