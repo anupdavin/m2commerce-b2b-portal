@@ -2,7 +2,7 @@
 
 Interactive operations portal for managing suppliers, product records, RFQs, purchase orders, inventory, landed costs, and external-system integration.
 
-> **Prototype notice:** The browser UI stores operational demo state in localStorage; it is not shared with the API service or other users. The API starter has separate JSON-file persistence. Do not enter confidential supplier, customer, tax, or credential data into this prototype. The API is a development foundation, not a production-ready multi-user system.
+> **Prototype notice:** The browser operations UI still stores its demo records in localStorage and does not automatically sync with the REST API. The deployed REST API uses Firestore, but this does not turn the browser prototype into a shared, multi-user application. Keep API credentials on trusted server-side systems, never in browser code.
 
 ## Supplier sourcing coverage
 
@@ -31,36 +31,45 @@ Existing RFQ, purchase, and unit-economics features remain available:
 
 ## REST API
 
-The API starter exposes JSON endpoints under `/api/v1` for supplier and product list/create/read/update, inventory list/read/update, a health check, and its OpenAPI 3.1 document at `/api/v1/openapi.json`. Requests use a bearer API key, and initial persistence uses a JSON file. The API does **not** currently synchronize with browser localStorage.
+The Firebase HTTP Function `api` serves `/api/v1` and uses the existing named Firestore database in project `fourth-span-kdtd0`. API key authentication is backed by Firebase Secret Manager (`M2C_API_KEY`). The public health and OpenAPI endpoints do not require a key; supplier, product, and inventory routes require `Authorization: Bearer <key>`.
 
-### Run locally
-
-Requires Node.js 20 or later. Set a long random API key and start the API service:
-
-```bash
-API_KEY='replace-with-a-long-random-secret' npm run api
-```
-
-The service listens on port `4174`. On first startup it seeds `data/store.json` from the current demo suppliers and products. Protected routes return an error when `API_KEY` is unset. Never put an API key in browser JavaScript or commit a real key. Configure `DATA_FILE` to keep the data file outside the repository. Configure `API_CORS_ORIGIN` to one exact trusted origin only if cross-origin browser access is required; leave it unset for server-to-server integrations.
+The API exposes supplier sourcing records and a limited product-catalog projection. It intentionally omits SKU costs, selling price, CAC, RTO and other unit-economics fields, as well as internal supplier notes, documents and scorecards. Creating a product also creates its initial inventory document. Alibaba and IndiaMART remain sourcing references, not connected marketplace integrations.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/v1/health` | Public health/status check |
-| GET | `/api/v1/openapi.json` | OpenAPI schema |
-| GET, POST | `/api/v1/suppliers` | List or create suppliers |
-| GET, PATCH | `/api/v1/suppliers/{id}` | Read or update a supplier |
-| GET, POST | `/api/v1/products` | List or create products |
-| GET, PATCH | `/api/v1/products/{id}` | Read or update a product |
-| GET | `/api/v1/inventory` | List stock records |
-| GET, PATCH | `/api/v1/inventory/{sku}` | Read or update stock counts |
+| GET | `/api/v1/health` | Public function and API-key configuration check |
+| GET | `/api/v1/openapi.json` | Public OpenAPI 3.1 document |
+| GET, POST | `/api/v1/suppliers` | List or create approved supplier records |
+| GET, PATCH | `/api/v1/suppliers/{id}` | Read or update approved supplier fields |
+| GET, POST | `/api/v1/products` | List or create product catalog records |
+| GET, PATCH | `/api/v1/products/{id}` | Read or update safe catalog fields only |
+| GET | `/api/v1/inventory` | List inventory records |
+| GET, PATCH | `/api/v1/inventory/{sku}` | Read or update non-negative stock counts |
 
-Example:
+After deployment, the expected base URL is `https://us-central1-fourth-span-kdtd0.cloudfunctions.net/api/api/v1`. This endpoint is not live yet. Example:
 
 ```bash
-curl -H "Authorization: Bearer $API_KEY" http://localhost:4174/api/v1/suppliers
+curl -H "Authorization: Bearer $M2C_API_KEY" \
+  https://us-central1-fourth-span-kdtd0.cloudfunctions.net/api/api/v1/suppliers
 ```
 
-**Production requirements:** Before production use, replace JSON-file storage with a database and add scoped service identities/roles, rate limits, request audit, key rotation, backups, monitoring, and HTTPS at the deployment ingress. GitHub Pages can host the static UI but not this API; deploy the API separately and connect approved external systems to its HTTPS base URL. Marketplace provider API access and permissions remain a separate setup.
+### Firebase Functions deployment
+
+Requires Node.js 22, Firebase CLI access to `fourth-span-kdtd0`, an API key set as the `M2C_API_KEY` Firebase secret, and the Firebase project on the Blaze plan for production Functions deployment. Deploy only the API function with:
+
+```bash
+npm --prefix functions ci
+firebase functions:secrets:set M2C_API_KEY
+firebase deploy --only functions:api
+```
+
+The deploy configuration does not deploy or replace Firestore rules. The function uses the Firestore server client with the configured named database ID and Application Default Credentials; it does not use the Admin SDK's preview named-database API. The default function region is `us-central1`, chosen to align with a typical North America multi-region Firestore database; verify actual database location before production traffic.
+
+### Local JSON development starter
+
+`npm run api` still starts the original standalone API on port `4174`, backed by a local JSON file. That local mode is not connected to Firestore and should be used only for development. Set a long random `API_KEY`; `DATA_FILE` can move the file outside the repository. `API_CORS_ORIGIN` supports one exact trusted origin if browser access is deliberately enabled. Do not commit or embed credentials in browser code.
+
+**Production operations:** Keep the API key private and rotate it if disclosed. This API uses one shared bearer credential and a single key-authenticated access scope; apply client-side request controls at the integration layer and monitor Cloud Functions/Firestore usage. Browser-local records remain separate. Marketplace provider API access and permissions require a separate setup.
 
 ## Tests
 

@@ -1,25 +1,142 @@
 {
   "openapi": "3.1.0",
-  "info": { "title": "M2Commerce SupplyOS API", "version": "1.0.0", "description": "Supplier, product and inventory API. Marketplace sourcing is recorded as supplier data; this API does not scrape Alibaba or IndiaMART." },
-  "servers": [{ "url": "https://YOUR_API_HOST/api/v1", "description": "Replace with your deployed API URL" }],
+  "info": {
+    "title": "M2Commerce SupplyOS API",
+    "version": "1.0.0",
+    "description": "REST integration for suppliers, public product catalog fields and inventory, backed by the existing Firestore database. SKU unit economics and internal supplier notes/checklists are not exposed. Alibaba and IndiaMART are supplier sourcing references only; this API does not access their platforms."
+  },
+  "servers": [
+    {
+      "url": "https://us-central1-fourth-span-kdtd0.cloudfunctions.net/api/api/v1",
+      "description": "Firebase Cloud Function endpoint (Firebase project fourth-span-kdtd0)"
+    }
+  ],
   "security": [{ "BearerAuth": [] }],
   "components": {
-    "securitySchemes": { "BearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "API key" } },
+    "securitySchemes": {
+      "BearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "API key" }
+    },
     "schemas": {
-      "Supplier": { "type": "object", "required": ["id", "name", "source"], "properties": { "id": {"type":"string"}, "name": {"type":"string"}, "source": {"type":"string","examples":["Alibaba","IndiaMART","1688","Direct / Other"]}, "location":{"type":"string"}, "status":{"type":"string"}, "email":{"type":"string"}, "website":{"type":"string"}, "notes":{"type":"string"} } },
-      "Product": { "type":"object", "required": ["id", "name"], "properties": { "id":{"type":"string"}, "name":{"type":"string"}, "category":{"type":"string"}, "status":{"type":"string"}, "unit":{"type":"string"} } },
-      "Inventory": { "type":"object", "required":["sku","onHand","reserved","reorderAt"], "properties":{"sku":{"type":"string"},"onHand":{"type":"integer","minimum":0},"reserved":{"type":"integer","minimum":0},"reorderAt":{"type":"integer","minimum":0},"updatedAt":{"type":"string","format":"date-time"}} },
-      "CollectionResponse": { "type":"object", "properties":{"data":{"type":"array","items":{"type":"object"}},"count":{"type":"integer"}} }
+      "Supplier": {
+        "type": "object",
+        "required": ["id", "name", "source", "location", "status"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,128}$" },
+          "name": { "type": "string", "maxLength": 160 },
+          "source": { "type": "string", "maxLength": 50, "examples": ["Alibaba", "IndiaMART", "1688", "Direct / Other"] },
+          "location": { "type": "string", "description": "Display location; use country and city fields when creating/updating for unambiguous storage." },
+          "country": { "type": "string", "maxLength": 10 },
+          "city": { "type": "string", "maxLength": 100 },
+          "province": { "type": "string", "maxLength": 100 },
+          "entityType": { "type": "string", "maxLength": 60 },
+          "status": { "type": "string", "enum": ["Verified", "In Review", "Unverified", "Blocked"] },
+          "incotermDefault": { "type": "string", "enum": ["FOB", "EXW", "CIF", "DDP"] },
+          "paymentTerms": { "type": "string", "maxLength": 200 },
+          "leadTimeDays": { "type": ["integer", "null"], "minimum": 0, "maximum": 365 },
+          "sampleLeadDays": { "type": ["integer", "null"], "minimum": 0, "maximum": 180 },
+          "defectPolicy": { "type": "string", "maxLength": 200 },
+          "tradeAssurance": { "type": "boolean" },
+          "listingUrl": { "type": "string", "maxLength": 600 },
+          "categories": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 80 } },
+          "evidenceId": { "type": "string", "maxLength": 80 }
+        }
+      },
+      "Product": {
+        "type": "object",
+        "required": ["id", "name", "category"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,128}$" },
+          "name": { "type": "string", "maxLength": 200 },
+          "category": { "type": "string", "maxLength": 80 },
+          "image": { "type": "string", "maxLength": 300 },
+          "hsnCode": { "type": "string", "maxLength": 32 },
+          "status": { "type": "string", "maxLength": 40, "description": "Compliance status, not unit economics." }
+        }
+      },
+      "Inventory": {
+        "type": "object",
+        "required": ["sku", "onHand", "reserved", "reorderAt"],
+        "properties": {
+          "sku": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,128}$" },
+          "onHand": { "type": "integer", "minimum": 0 },
+          "reserved": { "type": "integer", "minimum": 0 },
+          "reorderAt": { "type": "integer", "minimum": 0 },
+          "updatedAt": { "type": ["string", "null"], "format": "date-time" }
+        }
+      },
+      "CollectionResponse": {
+        "type": "object",
+        "required": ["data", "count"],
+        "properties": {
+          "data": { "type": "array", "items": { "type": "object" } },
+          "count": { "type": "integer" }
+        }
+      },
+      "Error": { "type": "object", "required": ["error"], "properties": { "error": { "type": "string" } } }
     }
   },
   "paths": {
-    "/health": {"get":{"security":[],"summary":"Health check","responses":{"200":{"description":"API health and whether key configuration is active"}}}},
-    "/openapi.json": {"get":{"security":[],"summary":"OpenAPI document","responses":{"200":{"description":"This API schema"}}}},
-    "/suppliers": {"get":{"summary":"List suppliers","parameters":[{"in":"query","name":"q","schema":{"type":"string"},"description":"Search supplier fields"}],"responses":{"200":{"description":"Supplier collection"}}},"post":{"summary":"Create supplier","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Supplier"}}}},"responses":{"201":{"description":"Created"},"409":{"description":"Duplicate ID"}}}},
-    "/suppliers/{id}": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"get":{"summary":"Get supplier","responses":{"200":{"description":"Supplier"},"404":{"description":"Not found"}}},"patch":{"summary":"Update supplier","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Supplier"}}}},"responses":{"200":{"description":"Updated"}}}},
-    "/products": {"get":{"summary":"List products","parameters":[{"in":"query","name":"q","schema":{"type":"string"}}],"responses":{"200":{"description":"Product collection"}}},"post":{"summary":"Create product","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Product"}}}},"responses":{"201":{"description":"Created"}}}},
-    "/products/{id}": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"get":{"summary":"Get product","responses":{"200":{"description":"Product"}}},"patch":{"summary":"Update product","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Product"}}}},"responses":{"200":{"description":"Updated"}}}},
-    "/inventory": {"get":{"summary":"List inventory","responses":{"200":{"description":"Inventory records"}}}},
-    "/inventory/{sku}": {"parameters":[{"in":"path","name":"sku","required":true,"schema":{"type":"string"}}],"get":{"summary":"Get stock by SKU","responses":{"200":{"description":"Stock record"}}},"patch":{"summary":"Update stock counts","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Inventory"}}}},"responses":{"200":{"description":"Updated stock"},"422":{"description":"Counts must be non-negative integers"}}}}
+    "/health": {
+      "get": { "security": [], "summary": "Health check", "responses": { "200": { "description": "Function health and API-key configuration status" } } }
+    },
+    "/openapi.json": {
+      "get": { "security": [], "summary": "OpenAPI document", "responses": { "200": { "description": "This API schema" } } }
+    },
+    "/suppliers": {
+      "get": {
+        "summary": "List suppliers",
+        "parameters": [
+          { "in": "query", "name": "q", "schema": { "type": "string" }, "description": "Search projected supplier fields" },
+          { "in": "query", "name": "limit", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } }
+        ],
+        "responses": { "200": { "description": "Supplier collection", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CollectionResponse" } } } }, "401": { "description": "Missing or invalid API key" } }
+      },
+      "post": {
+        "summary": "Create supplier",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Supplier" } } } },
+        "responses": { "201": { "description": "Created" }, "409": { "description": "Duplicate ID" }, "422": { "description": "Invalid supplier data" } }
+      }
+    },
+    "/suppliers/{id}": {
+      "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+      "get": { "summary": "Get supplier", "responses": { "200": { "description": "Supplier" }, "404": { "description": "Not found" } } },
+      "patch": { "summary": "Update approved supplier fields only", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Supplier" } } } }, "responses": { "200": { "description": "Updated" }, "404": { "description": "Not found" }, "422": { "description": "Invalid supplier data" } } }
+    },
+    "/products": {
+      "get": {
+        "summary": "List product catalog projections",
+        "parameters": [
+          { "in": "query", "name": "q", "schema": { "type": "string" } },
+          { "in": "query", "name": "limit", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } }
+        ],
+        "responses": { "200": { "description": "Product collection; excludes cost, price, CAC and risk metrics" } }
+      },
+      "post": {
+        "summary": "Create product and its initial inventory record",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Product" } } } },
+        "responses": { "201": { "description": "Created" }, "409": { "description": "Duplicate ID" }, "422": { "description": "Invalid product data" } }
+      }
+    },
+    "/products/{id}": {
+      "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+      "get": { "summary": "Get product projection", "responses": { "200": { "description": "Product; buyer unit economics omitted" }, "404": { "description": "Not found" } } },
+      "patch": {
+        "summary": "Update approved public catalog fields only",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Product" } } } },
+        "responses": { "200": { "description": "Updated" }, "404": { "description": "Not found" }, "422": { "description": "Invalid product data" } }
+      }
+    },
+    "/inventory": {
+      "get": { "summary": "List inventory", "parameters": [{ "in": "query", "name": "limit", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } }], "responses": { "200": { "description": "Inventory records" } } }
+    },
+    "/inventory/{sku}": {
+      "parameters": [{ "in": "path", "name": "sku", "required": true, "schema": { "type": "string" } }],
+      "get": { "summary": "Get stock by SKU", "responses": { "200": { "description": "Inventory record" }, "404": { "description": "Not found" } } },
+      "patch": {
+        "summary": "Update inventory counts",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Inventory" } } } },
+        "responses": { "200": { "description": "Updated stock" }, "422": { "description": "Counts must be non-negative integers" } }
+      }
+    }
   }
 }
