@@ -18,3 +18,10 @@ It is the owner directive (2026-12-24) for Muse and every other agent:
 - Update the operating model, research state, and memory progressively
   when evidence or owner decisions change, so the next agent starts
   from current facts.
+
+## Cross-repository evidence review
+
+For product selection (3.1), sourcing and procurement (6.1 through 6.8)
+or SKU pricing (7.1), use [m2-stage-review](.agents/skills/m2-stage-review/SKILL.md).
+Cite permanent task IDs in the review. A passing consistency check
+does not authorize a status change or a purchase.
