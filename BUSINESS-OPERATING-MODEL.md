@@ -105,3 +105,25 @@ earlier decisions when evidence has moved.
   execute fully. Revisit when the data arrives.
 - Apply the same critique to this operating model itself. When a rule
   here destroys value, propose its replacement with evidence.
+
+## Loop cycle (owner directive, 2026-12-26)
+
+Product selection runs the full loop, never Find+Assess only:
+1. Find trending/viable with all clearances (BIS/QCO/CDSCO/FSSAI,
+   HSN/duty/GST, Legal Metrology, EPR, claim rules).
+2. Assess market fitness and budget vs pilot cap.
+3. Marketing: ease/difficulty of selling profitably, CAC by channel.
+4. Returns and refund management: RTO, COD, refund reasons, reverse
+   cost, resellable or dead stock, prepaid-first policy.
+5. ROI: cash in, contribution, break-even, cash recovery at
+   50/70/100% sell-through, downside with full-probability RTO.
+6. Risk register, kill criteria, score per stage.
+
+Owner product bar (2026-12-26 example: cellulose+coconut scrubber
+sponge 12-pack, US$0.14-0.20/pc): cheap consumable, 5-second demo,
+bundle pack, repeat purchase, custom branding, light shipping.
+India market first: Indian customers, anchors, manufacturers first;
+China/Alibaba benchmark/sourcing only where economics prove it.
+Findings include manufacturer images. Do not keep asking owner
+piecemeal; play with real data, batch approvals once.
+Loop evidence: reports/loop-cycle-2026-12-26/
